@@ -66,7 +66,7 @@ tests/
 
 ```bash
 git clone https://github.com/<you>/vasooli.git
-cd vasooli
+cd pod-to-payment
 cp .env.example .env     # add WhatsApp and model API credentials
 # install dependencies and run per your stack
 ```
