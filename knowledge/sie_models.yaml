@@ -13,7 +13,7 @@ models:
   extract:        fastino/gliner2-large-v1           # English fields; ~512 tokens per item
   extract_multi:  fastino/gliner2.5-multi-v1         # multilingual alternative for Hindi/Kannada text
   relations:      knowledgator/gliner-relex-large-v1.0
-  decide:         fastino/GLiNER2.5-multi-Decide     # multilingual; 2,048-token window
+  decide:         fastino/GLiNER2.5-Decide           # english; 2,048-token window
   decide_alt:     convaiinnovations/laya-multilingual
   detect:         IDEA-Research/grounding-dino-base  # stamp and signature boxes
   detect_alt:     google/owlv2-base-patch16-ensemble

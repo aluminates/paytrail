@@ -122,12 +122,34 @@ def main() -> None:
     if want("pii"):
         timed(f"pii ({k.model('pii')})", results, lambda: pii.mask(gw, "PAN AHKPR4821L, call 9845000101", pii.PiiMap(), use_model=True))
     if want("speech"):
-        voices = sorted((ROOT / "data" / "real" / "voice").glob("*"))
+        voice_dir = ROOT / "data" / "real" / "voice"
+        supported_audio = {".ogg", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".webm"}
+
+        voices = sorted(
+            p for p in voice_dir.iterdir()
+            if p.is_file()
+            and p.suffix.lower() in supported_audio
+            and p.stat().st_size > 0
+        ) if voice_dir.exists() else []
+
         if not voices:
-            print("SKIP speech: put Hindi/Kannada voice notes in data/real/voice/ (name_kn.ogg / name_hi.ogg)")
+            print(
+                "SKIP speech: no non-empty supported audio files found. "
+                "Add Hindi/Kannada audio to data/real/voice/ "
+                "(e.g. sample_kn.ogg or sample_hi.ogg)."
+            )
+
         for v in voices:
-            lang = "kn" if v.stem.endswith("_kn") else ("hi" if v.stem.endswith("_hi") else None)
-            timed(f"speech {v.name}", results, lambda v=v, lang=lang: gw.transcribe(v.read_bytes(), v.suffix.lstrip("."), lang))
+            lang = "kn" if v.stem.endswith("_kn") else (
+                "hi" if v.stem.endswith("_hi") else None
+            )
+            timed(
+                f"speech {v.name}",
+                results,
+                lambda v=v, lang=lang: gw.transcribe(
+                    v.read_bytes(), v.suffix.lstrip("."), lang
+                ),
+            )
     flush_calls()
     out = get_settings().runs_dir / f"smoke_sie-{datetime.now():%Y%m%d-%H%M%S}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
