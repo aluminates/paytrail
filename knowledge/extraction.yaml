@@ -1,0 +1,95 @@
+# What the reading layer extracts from each document type.
+# The model finds the field; Python keeps the value only if it sits on a line carrying one of
+# the field's labels (cookbook pattern: stops a date being read as an LR number).
+# `description` goes into the GLiNER2 output_schema.
+
+doc_type_keywords:            # first match on the OCR text wins; else SIE Decide picks
+  pod: ["proof of delivery", "received in good condition", "receiver's signature", "consignee copy", "received by"]
+  lr: ["lorry receipt", "consignment note", "bilty", "goods receipt", "l.r. no", "lr no"]
+  eway_bill: ["e-way bill", "eway bill", "ewb no", "e-way bill no"]
+  invoice: ["tax invoice", "invoice no"]
+  remittance: ["payment advice", "remittance advice", "utr"]
+  gate_pass: ["gate pass", "gate in", "gate out"]
+  weighbridge: ["weighbridge", "weigh bridge", "gross weight", "tare weight"]
+  s393_4_declaration: ["393(4)", "194c(6)", "goods carriages", "declaration"]
+  form_168: ["form 168", "annual tax statement"]
+
+# Order matters: a POD is usually a stamped consignee copy of the LR, so POD keywords are tried
+# first; an LR prints its e-way bill number, so LR keywords come before e-way bill keywords.
+doc_type_order: [pod, remittance, lr, eway_bill, invoice, gate_pass, weighbridge, s393_4_declaration, form_168]
+
+documents:
+  lr:
+    lr_no: {description: lorry receipt or consignment note number, label: ["lr no", "l.r. no", "bilty no", "gr no", "consignment note no"]}
+    lr_date: {description: date of the lorry receipt, label: ["lr date", "date"]}
+    consignor: {description: name of the consignor or sender, label: [consignor]}
+    consignor_gstin: {description: GSTIN of the consignor, label: ["consignor gstin"]}
+    consignee: {description: name of the consignee or receiver, label: [consignee]}
+    consignee_gstin: {description: GSTIN of the consignee, label: ["consignee gstin"]}
+    from_place: {description: place of loading, label: [from]}
+    to_place: {description: destination, label: [to]}
+    vehicle_no: {description: truck registration number, label: ["vehicle no", "truck no", "lorry no"]}
+    packages: {description: number of packages or bags, label: [packages, bags, "no. of packages"]}
+    actual_weight_kg: {description: actual weight in kg, label: ["actual weight", "weight"]}
+    invoice_no: {description: shipper invoice number, label: ["invoice no", "inv no"]}
+    eway_bill_no: {description: 12 digit e-way bill number, label: ["e-way bill no", "ewb no", "eway bill no"]}
+    freight: {description: freight amount in rupees, label: [freight]}
+    gst_payable_by: {description: who pays GST consignor consignee or transporter, label: ["gst payable by"]}
+  pod:
+    lr_no: {description: lorry receipt number on the delivery copy, label: ["lr no", "l.r. no", "bilty no", "gr no"]}
+    received_date: {description: date goods were received, label: ["received on", "date of receipt", "recd on", "received date"]}
+    received_time: {description: time goods were received, label: ["time", "received at"]}
+    receiver_name: {description: name of the person who received the goods, label: ["received by", "receiver"]}
+    remark: {description: remark written by the receiver about shortage or damage, label: [remark, remarks]}
+    packages_received: {description: number of packages or bags received, label: ["packages received", "bags received", "recd"]}
+  eway_bill:
+    eway_bill_no: {description: 12 digit e-way bill number, label: ["e-way bill no", "ewb no"]}
+    generated_on: {description: date and time the e-way bill was generated, label: ["generated date", "generated on"]}
+    valid_upto: {description: validity end date and time, label: ["valid upto", "valid until"]}
+    from_gstin: {description: GSTIN of supplier, label: ["gstin of supplier", "from gstin"]}
+    to_gstin: {description: GSTIN of recipient, label: ["gstin of recipient", "to gstin"]}
+    doc_no: {description: invoice or document number, label: ["document no", "doc no"]}
+    vehicle_no: {description: vehicle number in part B, label: ["vehicle no"]}
+    trans_doc_no: {description: transport document or LR number in part B, label: ["trans doc no", "transporter doc no"]}
+    distance_km: {description: approximate distance in km, label: ["approx distance", "distance"]}
+  invoice:
+    invoice_no: {description: invoice number, label: ["invoice no"]}
+    invoice_date: {description: invoice date, label: ["invoice date", "date"]}
+    seller_gstin: {description: GSTIN of the seller, label: ["seller gstin", "gstin"]}
+    buyer_gstin: {description: GSTIN of the buyer, label: ["buyer gstin"]}
+    quantity: {description: quantity of goods, label: [quantity, qty]}
+    unit_value: {description: value per unit in rupees, label: ["rate", "unit price"]}
+    total_value: {description: total invoice value in rupees, label: ["total value", "invoice value", "total"]}
+  remittance:
+    payer: {description: name of the paying company, label: [payer, "from"]}
+    payment_date: {description: date of payment, label: ["payment date", "value date"]}
+    utr: {description: bank UTR reference, label: [utr]}
+    gross: {description: gross amount before deductions, label: [gross]}
+    net_paid: {description: net amount paid, label: ["net paid", "net amount"]}
+  gate_pass:
+    vehicle_no: {description: truck number, label: ["vehicle no"]}
+    gate_in: {description: gate in date and time, label: ["gate in", "in time"]}
+    gate_out: {description: gate out date and time, label: ["gate out", "out time"]}
+  weighbridge:
+    vehicle_no: {description: truck number, label: ["vehicle no"]}
+    gross_kg: {description: gross weight in kg, label: ["gross"]}
+    tare_kg: {description: tare weight in kg, label: ["tare"]}
+    net_kg: {description: net weight in kg, label: ["net"]}
+    weighed_at: {description: date and time of weighing, label: ["date", "time"]}
+
+# Voice-note intents (SIE Decide criteria) for detention timestamps.
+voice_intents:
+  reached: the driver has arrived or reached the gate or the unloading point
+  unloading_started: unloading or loading has started
+  released: unloading is finished and the truck is released or leaving
+  problem: a problem such as shortage, damage, refusal, breakdown or no stamp
+  other: anything else
+
+# Shipper-reply classes (SIE Decide criteria) for the follow-up loop.
+reply_classes:
+  accepted: the payer agrees to pay the disputed amount in full
+  partial: the payer agrees to pay part of the disputed amount
+  disputed: the payer rejects the claim or insists the deduction is right
+  promised_date: the payer promises to pay by a date
+  asks_document: the payer asks for a document or proof
+  other: anything else

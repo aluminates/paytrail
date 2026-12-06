@@ -1,0 +1,25 @@
+# Claude agent settings. One line to swap the model. Limits keep every run bounded.
+model: claude-sonnet-5-5          # swap to claude-opus-5-5 for harder cases
+max_tokens: 4000
+temperature: 0.0
+max_steps: 12                     # tool calls per run before it goes to the review queue
+max_revisions: 1                  # a rejected submission goes back once with the problems
+
+loops:
+  pod_gate:
+    prompt: pod_gate.md
+    submit_tool: submit_driver_message
+    max_retakes: 2                # then the owner is asked to call the consignee
+  deduction:
+    prompt: deduction.md
+    submit_tool: submit_deduction_reply
+  packet:
+    prompt: packet.md
+    submit_tool: submit_bill_packet
+  followup:
+    prompt: followup.md
+    submit_tool: submit_followup
+
+review:
+  min_ocr_confidence: 0.85        # below this a field goes to the clerk
+  max_auto_contest_inr: 10000     # above this the owner must open the evidence first

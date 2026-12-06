@@ -1,0 +1,181 @@
+# TDS on freight under the Income-tax Act, 2025 (in force 1 Apr 2026).
+# "Tax year" replaces "previous year / assessment year".
+# Payments before 1 Apr 2026 fall under the 1961 Act (old_section) — the verifier
+# picks the regime by payment date.
+meta:
+  domain: tds
+  act: "Income-tax Act, 2025"
+  regime_switch_date: 2026-04-01
+  last_reviewed: 2026-12-04
+
+rules:
+  tds.contractor.rate:
+    section: "s.393(1) Table Sl. 6(i)"
+    old_section: "194C(1)"
+    applies_to: "payment to a resident contractor for carrying out work, including carriage of goods by road"
+    rate:
+      individual_huf: 0.01   # PAN holder type P or H
+      other: 0.02            # firm, company, AOP, trust, etc.
+    payment_code: {individual_huf: "1023", other: "1024"}
+    status: secondary
+    effective_from: 2026-04-01
+    sources: [ita2025_s393_taxmann, ita2025_s393_tdsman, ita2025_paycodes_terra]
+
+  tds.contractor.threshold:
+    section: "s.393(1) Table Sl. 6(i)"
+    old_section: "194C(5)"
+    single_payment_limit: 30000      # INR; TDS if any single sum exceeds this
+    aggregate_limit_tax_year: 100000 # INR; or if tax-year aggregate exceeds this
+    rule: "No TDS only if no single sum > 30,000 AND tax-year aggregate <= 1,00,000. Once either is crossed, TDS applies to the whole amount, including earlier payments in the year."
+    status: secondary
+    effective_from: 2026-04-01
+    sources: [ita2025_s393_tdsman]
+
+  tds.no_pan_rate:
+    section: "s.397(2)"
+    old_section: "206AA"
+    rate: 0.20
+    rule: "Higher of 20% or the normal rate when the deductee has not furnished PAN."
+    status: secondary
+    sources: [itr2026_tds_changes_taxguru]
+
+  tds.exemption.transporter:
+    section: "s.393(4) Table Sl. 8, Column C(a)"
+    old_section: "194C(6)"
+    text_secondary: "(a) Where (i) any sum credited or paid or likely to be credited or paid during the tax year to the account of a contractor during the course of business of plying, hiring or leasing goods carriages; and (ii) that contractor owns ten or less goods carriages at any time during the tax year; and (iii) furnishes a declaration to that effect, along with his Permanent Account Number, to the person paying or crediting the sum; and (iv) [payer furnishes prescribed particulars]"
+    conditions:
+      - "Contractor is in the business of plying, hiring or leasing goods carriages"
+      - "Owns ten or less goods carriages AT ANY TIME during the tax year (peak-ownership test, not a year-end count)"
+      - "Furnishes a declaration to that effect to the payer, with PAN"
+      - "Payer reports the prescribed particulars (limb iv) — payer's obligation, not the operator's"
+    max_goods_carriages: 10
+    ownership_test: peak_during_tax_year
+    requires: [declaration, pan]
+    declaration:
+      doc_type: s393_4_declaration
+      form_prescribed: false       # no rule/form number found in Income-tax Rules 2026; never cite one
+      frequency: per_tax_year      # tested "during the tax year" -> renew every year
+      must_precede: first_credit_or_payment_in_tax_year
+      required_fields: [declarant_name, pan, tax_year, statement_business_of_goods_carriages, vehicle_count, vehicle_list, signature, signed_date]
+      payer_practice: "Payers often also ask for vehicle RC copies and a PAN copy (practice, not law)."
+    deductor_still_reports: "Payer reports the payment with the transporter's PAN in quarterly Form 140 even though no tax is deducted."
+    effect:
+      declared_before_payment: "Any TDS on that freight is contestable (remedy R1)."
+      not_declared_or_late: "TDS was correct. Accept, claim credit via Form 168 (R2), and send the declaration now for future payments."
+    status: secondary
+    sources: [ita2025_s393_4_ppsingh, transporter_decl_taxguru_2026, ita2025_transporter_decl_caclub, ita2025_freight_terra]
+
+  tds.deductor_scope:
+    rule: "An individual or HUF payer whose accounts are not required to be audited (or who pays for personal purposes) is not required to deduct TDS on contractor payments. Such a payer deducting nothing is NOT an error."
+    status: secondary
+    sources: [ita2025_s393_tdsman]
+
+  tds.rounding:
+    section: "s.516 (replaces 288A/288B)"
+    rule: "Tax amounts payable/refundable are rounded to the nearest multiple of Rs 10 (ignore paise; last digit 5 or more rounds up). Whether this applies to each individual deduction is unsettled; TDS utilities validate exact amounts."
+    tolerance_inr: 10        # verifier treats |difference| <= 10 as rounding
+    status: secondary
+    sources: [ita2025_s516_rounding]
+
+  tds.base.excludes_gst:
+    section: "CBDT Circular 23/2017 (issued under 1961 Act)"
+    rule: "If GST is shown separately on the invoice, TDS is computed on the amount excluding GST."
+    applies_only_if: "tax_mode is FCM5 or FCM18 (GST printed on the bill). Under RCM there is no GST on the bill."
+    status: secondary     # no 2025-Act re-issue found; professional sources still apply it (verify before production)
+    sources: [cbdt_circular_23_2017, tds_on_gst_terra]
+
+  tds.base.rcm_bill:
+    rule: "Under RCM the GTA bill carries no GST, so the TDS base equals freight plus any other charges on the bill."
+    status: judgement
+    sources: []
+
+  tds.pan.holder_type:
+    rule: "The 4th character of a PAN gives the holder type. (The 5th character is the first letter of the surname/name — not the type.)"
+    holder_types:
+      P: individual
+      H: huf
+      F: firm_llp
+      C: company
+      A: aop
+      B: boi
+      T: trust
+      L: local_authority
+      J: artificial_juridical_person
+      G: government
+    rate_class:
+      individual_huf: [P, H]
+      other: [F, C, A, B, T, L, J, G]
+    gstin_link: "Characters 3-12 of a GSTIN are the PAN, so the PAN holder type is GSTIN character 6."
+    status: secondary
+    sources: [pan_structure]
+
+  tds.forms:
+    statement:
+      form: "Form 140"
+      old_form: "26Q"
+      rule_ref: "Income-tax Rules 2026, Rule 219"
+      due_dates: {Q1_apr_jun: "07-31", Q2_jul_sep: "10-31", Q3_oct_dec: "01-31", Q4_jan_mar: "05-31"}
+    certificate:
+      form: "Form 131"
+      old_form: "16A"
+      section: "s.395(4)(a); Rule 215"
+      due: "within 15 days of the statement due date: 15 Aug, 15 Nov, 15 Feb, 15 Jun"
+      source_system: TRACES
+      late_fee_per_day: 100
+    deductee_statement:
+      form: "Form 168"
+      old_form: "26AS"
+      also: "AIS (s.509, Rule 245)"
+    lower_or_nil_certificate:
+      form: "Form 128"
+      section: "s.395"
+      old: "s.197 / Form 13"
+    not_transporter_form:
+      form: "Form 121"
+      note: "Replaces 15G/15H. It is NOT the transporter declaration."
+    status: secondary
+    sources: [itr2026_form131, itr2026_tds_changes_taxguru]
+
+  tds.deposit_due:
+    rule: "Deductor deposits TDS by the 7th of the following month; for March, by 30 April."
+    status: secondary
+    sources: [itr2026_tds_changes_taxguru]
+
+  tds.correction_window:
+    rule: "A correction statement for Form 140 may be filed only within 2 years from the end of the financial year in which the original statement was due (was 6 years)."
+    years: 2
+    status: secondary
+    sources: [itr2026_tds_changes_taxguru]
+
+  tds.default:
+    section: "s.398 (assessee in default), s.399 (processing)"
+    old_section: "201"
+    status: secondary
+    sources: [ita2025_s393_taxmann]
+
+  # How the deduction loop should think about TDS money: it is a tax credit,
+  # not a loss — but excess TDS is a cash-flow hit until refund.
+  tds.remedy.sequence:
+    steps:
+      - id: R1
+        action: "Ask the deductor to refund the excess and file a Form 140 correction (it cannot edit Form 131 directly). Only possible inside the 2-year correction window."
+        use_when: "Declaration was on file, or the wrong rate or base was used"
+      - id: R2
+        action: "Otherwise, check that the TDS appears in Form 168/AIS and claim the credit in the return; the excess comes back as a refund."
+        use_when: "Deductor will not refund, or small amounts"
+      - id: R3
+        action: "If TDS was deducted but is missing from Form 168, ask the deductor to file/correct Form 140 and issue Form 131. Credit is not available until it is reported."
+        use_when: "Mismatch between remittance advice and Form 168"
+    status: secondary
+    sources: [itr2026_tds_changes_taxguru, ita2025_freight_terra]
+
+  presumptive.goods_carriage:
+    section: "s.58 (sub-section (2) table)"
+    old_section: "44AE"
+    eligibility: "Owns ten or fewer goods carriages at any time in the tax year"
+    deemed_income:
+      heavy_goods_vehicle_per_tonne_gvw_per_month: 1000   # GVW > 12,000 kg
+      other_goods_carriage_per_month: 7500
+    note: "Context only. A small operator on s.58 usually has low tax liability, so excess TDS is often fully refundable — but it locks up cash for months."
+    status: secondary
+    sources: [ita2025_s58_presumptive]

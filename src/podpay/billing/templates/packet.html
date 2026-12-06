@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Evidence packet {{ title }}</title>
+<style>body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto}
+ h1{font-size:18px} .item{border:1px solid #ddd;padding:10px;margin:10px 0} img{max-width:100%}
+ .muted{color:#666;font-size:13px}</style></head><body>
+<h1>Evidence packet · {{ title }}</h1>
+<div class="muted">Bill {{ bill_no }} · LR {{ lr_no }} · prepared {{ prepared }}</div>
+{% for item in items %}<div class="item"><b>{{ item.label }}</b>
+<div class="muted">{{ item.source }} · {{ item.ts }}</div>
+{% if item.quoted %}<blockquote>{{ item.quoted }}</blockquote>{% endif %}
+{% if item.image_url %}<img src="{{ item.image_url }}" alt="{{ item.label }}">{% endif %}</div>{% endfor %}
+</body></html>

@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import HTMLResponse
+from sqlalchemy import select
+
+from podpay.billing.bill import contract_for
+from podpay.billing.render import bill_html
+from podpay.db.models import Bill, Operator, Shipper, Trip
+from podpay.db.session import session_scope
+
+router = APIRouter(tags=["bills"])
+
+
+def _bill(b: Bill) -> dict:
+    return {"id": b.id, "bill_no": b.bill_no, "trip_id": b.trip_id, "date": b.bill_date, "tax_mode": b.tax_mode,
+            "subtotal": b.subtotal, "gst": b.gst, "total": b.total, "status": b.status, "hold_reason": b.hold_reason,
+            "lines": [{"kind": line.kind, "description": line.description, "amount": line.amount,
+                       "evidence_ids": line.evidence_ids, "flags": line.flags} for line in b.lines]}
+
+
+@router.get("/bills")
+def list_bills() -> list[dict]:
+    with session_scope() as s:
+        return [_bill(b) for b in s.scalars(select(Bill).order_by(Bill.id)).all()]
+
+
+@router.get("/bills/{bill_id}/html", response_class=HTMLResponse)
+def bill_page(bill_id: int) -> str:
+    with session_scope() as s:
+        b = s.get(Bill, bill_id)
+        if b is None:
+            raise HTTPException(404)
+        trip = s.get(Trip, b.trip_id)
+        contract = contract_for(s, trip)
+        return bill_html({"bill": b, "trip": trip, "operator": s.get(Operator, trip.operator_id),
+                          "shipper": s.get(Shipper, trip.shipper_id), "credit_days": contract.credit_days if contract else 45})

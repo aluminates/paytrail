@@ -1,0 +1,76 @@
+"""Freight bill assembly. Python computes every amount; every line links to its evidence."""
+
+from __future__ import annotations
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from podpay.billing.gst_tree import TaxDecision, decide
+from podpay.db.models import Bill, BillLine, Contract, Operator, Shipper, Trip
+from podpay.domain import clock
+from podpay.domain.enums import TaxMode
+from podpay.knowledge import Knowledge
+from podpay.verify.detention import DetentionResult
+from podpay.verify.tds import tax_year
+
+
+def contract_for(session: Session, trip: Trip) -> Contract | None:
+    return session.scalars(select(Contract).where(Contract.shipper_id == trip.shipper_id)
+                           .order_by(Contract.valid_from.desc())).first()
+
+
+def freight_amount(trip: Trip, contract: Contract) -> int:
+    rate = int((contract.rates or {}).get(trip.route, 0))
+    if contract.rate_basis == "tonne":
+        tonnes = (trip.dispatched_kg or 0) / 1000
+        return int(round(rate * tonnes))
+    return rate
+
+
+def next_bill_no(session: Session, operator: Operator) -> str:
+    year = tax_year(clock.now().date())
+    count = session.scalar(select(func.count(Bill.id))) or 0
+    initials = "".join(w[0] for w in operator.name.split()[:2]).upper()
+    return f"{initials}/{year}/{count + 1:04d}"
+
+
+def build_bill(session: Session, trip: Trip, detention: DetentionResult | None, k: Knowledge,
+               evidence: dict[str, int]) -> tuple[Bill, TaxDecision]:
+    operator = session.get(Operator, trip.operator_id)
+    shipper = session.get(Shipper, trip.shipper_id)
+    contract = contract_for(session, trip)
+    if contract is None:
+        raise ValueError(f"no contract for shipper {shipper.code}")
+    freight = freight_amount(trip, contract)
+    lines = [BillLine(kind="freight",
+                      description=f"Freight {trip.route} by {trip.vehicle_no}, LR {trip.lr_no} ({trip.goods})",
+                      quantity=1, rate=freight, amount=freight,
+                      evidence_ids=[v for key, v in evidence.items() if key in ("lr_image", "pod_image", "rate_card")])]
+    if detention and detention.claimable:
+        lines.append(BillLine(kind="detention",
+                              description=f"Detention in relation to transport of goods: {detention.hours:g} h beyond free time "
+                                          f"({detention.days} day(s)), LR {trip.lr_no}",
+                              quantity=detention.hours, rate=detention.amount // max(1, detention.days or 1),
+                              amount=detention.amount, evidence_ids=list(detention.evidence_ids),
+                              flags=["detention_gst_classification"]))
+    subtotal = sum(line.amount for line in lines)
+    today = clock.now().date()
+    decision = decide(issues_lr=operator.issues_lr, forward_charge_option=operator.forward_charge_option,
+                      recipient_entity=shipper.entity_type, recipient_gstin=shipper.gstin, goods=trip.goods,
+                      freight=subtotal, bill_date=today, k=k)
+    gst = decision.gst_on(subtotal)
+    if gst:
+        lines.append(BillLine(kind="gst", description=f"GST {decision.rate:.0%} ({decision.mode})", quantity=1,
+                              rate=gst, amount=gst, evidence_ids=[]))
+    bill = Bill(trip_id=trip.id, bill_no=next_bill_no(session, operator), bill_date=today, tax_mode=decision.mode,
+                tax_note=decision.note, subtotal=subtotal, gst=gst, total=subtotal + gst, status="draft",
+                knowledge_version=k.version, lines=lines)
+    if decision.flag_owner:
+        bill.hold_reason = "GST treatment needs the owner's decision"
+    session.add(bill)
+    session.flush()
+    return bill, decision
+
+
+def is_rcm(bill: Bill) -> bool:
+    return bill.tax_mode == TaxMode.RCM5

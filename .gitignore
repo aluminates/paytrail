@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+podpay.db
+runs/
+data/gold/
+data/seed/seed.json
+data/real/photos/*
+data/real/voice/*
+!data/real/**/.gitkeep
+dashboard/node_modules/
+dashboard/dist/
+.pytest_cache/
+.ruff_cache/

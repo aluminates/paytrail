@@ -1,0 +1,146 @@
+# GST on road freight. Rates per the 56th GST Council (3 Sep 2025), effective 22 Sep 2025.
+meta:
+  domain: gst_gta
+  last_reviewed: 2026-12-04
+
+rules:
+  gst.gta.definition:
+    section: "Notif. 12/2017-CT(R), clause 2(ze)"
+    rule: "A Goods Transport Agency is any person who provides a service in relation to transport of goods by road AND issues a consignment note (LR / bilty / GR), by whatever name called."
+    test: issues_consignment_note
+    status: secondary
+    sources: [notif_12_2017_ctr]
+
+  gst.non_gta.truck_owner_exempt:
+    section: "Notif. 12/2017-CT(R), Entry 18"
+    rule: "Road transport of goods by a person who is NOT a GTA (does not issue a consignment note) is exempt."
+    status: secondary
+    sources: [notif_12_2017_ctr]
+
+  gst.vehicle_hire_to_gta_exempt:
+    section: "Notif. 12/2017-CT(R), Entry 22"
+    rule: "Hiring a goods carriage to a GTA is exempt. (Relevant when our operator sub-hires its truck to a bigger transporter.)"
+    status: secondary
+    sources: [notif_12_2017_ctr]
+
+  gst.gta.exemptions:
+    section: "Notif. 12/2017-CT(R), Entry 21 (and 21A/21B)"
+    exempt_if_any:
+      - "agricultural produce"
+      - "freight <= INR 1,500 for the goods in a single carriage (per consignment)"
+      - "freight <= INR 750 for a single consignee"
+      - "milk, salt, food grain (incl. flour, pulses, rice), organic manure, newspapers/magazines, relief material, defence/military equipment"
+      - "specified recipients such as government departments (21A/21B) — check conditions"
+    consignment_max_inr: 1500
+    consignee_max_inr: 750
+    relevance: "Fertiliser is NOT in the exempt list (organic manure is). Cement and FMCG are taxable."
+    status: secondary
+    sources: [notif_12_2017_ctr]
+
+  gst.gta.rates:
+    effective_from: 2025-09-22
+    sac: "9965 (heading), 996791 (GTA)"
+    options:
+      rcm_5:
+        rate: 0.05
+        split: {cgst: 0.025, sgst: 0.025}   # or IGST 0.05 inter-state
+        payer: recipient
+        itc_for_gta: false
+        default: true
+      fcm_5:
+        rate: 0.05
+        payer: gta
+        itc_for_gta: false
+        requires: annexure_v
+      fcm_18:
+        rate: 0.18
+        payer: gta
+        itc_for_gta: true
+        requires: annexure_v
+    superseded:
+      fcm_12: {rate: 0.12, effective_to: 2025-09-21, note: "Invoices up to 21 Sep 2025 stay at 12%."}
+    status: secondary
+    sources: [notif_15_2025_ctr, notif_13_2017_ctr]
+
+  gst.gta.rcm_recipients:
+    section: "Notif. 13/2017-CT(R), Sl. 1"
+    rule: "When the GTA has not opted for forward charge and the recipient (the person paying freight) is one of these, the RECIPIENT pays 5% GST under reverse charge."
+    recipients:
+      - factory (registered/governed under Factories Act)
+      - society (incl. co-operative society)
+      - registered_person (any GST-registered person)
+      - body_corporate
+      - partnership_firm (incl. AOP)
+      - casual_taxable_person
+    fallback: "If the recipient is not in this list (e.g. an unregistered individual), GST under RCM does not apply; the supply is effectively untaxed unless the GTA opted forward charge."
+    status: secondary
+    sources: [notif_13_2017_ctr]
+
+  gst.gta.forward_charge_option:
+    declaration: "Annexure V"
+    window: {from: "01-01", to: "03-31", of: "preceding financial year"}
+    new_gta: "within 45 days of applying for registration, or 1 month of grant"
+    continues_until: "Annexure VI (revert to RCM) is filed, same window"
+    status: secondary
+    effective_from: 2023-01-01
+    sources: [notif_06_2023_ctr]
+
+  gst.gta.invoice_text:
+    forward_charge: "I/we have taken registration under the CGST Act, 2017 and have exercised the option to pay tax on services of GTA in relation to transport of goods supplied by us from the Financial Year ____ under forward charge and have not reverted to reverse charge mechanism."
+    forward_charge_ref: "Annexure III, as amended by Notif. 08/2023-CT(R)"
+    reverse_charge: "Invoice must state that tax is payable on reverse charge basis (CGST Rule 46(p))."
+    status: secondary
+    sources: [cgst_rules, notif_06_2023_ctr]
+
+  gst.gta.registration:
+    rule: "A person making only supplies on which the recipient pays tax under RCM is exempt from registration (Notif. 5/2017-CT under s.23(2), still applied in 2026). The exemption is lost if the operator also serves recipients outside the RCM list or opts for forward charge. Otherwise the s.22 threshold applies (INR 20 lakh for services; INR 10 lakh in special-category states — background)."
+    gta_registered_false_valid_if: "every shipper is an RCM-category recipient and no Annexure V option"
+    note: "A taxtmi thread argues s.24 compulsory registration for inter-state supplies; s.23(2) is generally read to override. Confirm with a CA."
+    status: secondary
+    sources: [notif_5_2017_ct]
+
+  gst.gta.unregistered_documents:
+    rule: "An unregistered GTA cannot issue a tax invoice. It issues the consignment note (LR) and a plain freight bill stating that GST is payable by the recipient under reverse charge; the registered recipient self-invoices (CGST s.31(3)(f), background)."
+    consignment_note_fields: [serial_no, consignor, consignee, vehicle_no, goods_details, origin, destination, person_liable_to_pay_tax]
+    registered_invoice_fields_background: [gstin, serial_no_max_16_chars, recipient_gstin, sac_9965, taxable_value, rate_and_amount_or_rcm_statement, place_of_supply, signature]
+    status: secondary
+    sources: [notif_5_2017_ct, cgst_rules]
+
+  gst.credit_note:
+    rule: "A shipper's unilateral deduction does not oblige the GTA to issue a GST credit note. Under FCM, issue a s.34 credit note only when the operator ACCEPTS a reduction in the value of supply (e.g. a rate difference). Shortage, damage and late-penalty recoveries are compensation, not a change in value (Circular 178/10/2022-GST, background). Under RCM there is no GST on the bill, so no credit note."
+    on_accept:
+      RATE_DIFFERENCE: credit_note_if_fcm
+      SHORTAGE_POD_REMARK: no_credit_note
+      DAMAGE_DEDUCTION: no_credit_note
+      LATE_DELIVERY_PENALTY: no_credit_note
+    status: background
+    sources: []
+
+  gst.tds_s51:
+    rule: "GST TDS under CGST s.51 applies only to notified government/PSU payers (e.g. a state fertiliser PSU). Whether it applies to an RCM GTA supply is unresolved: flag, do not contest automatically."
+    status: judgement
+    sources: []
+
+  gst.gta.ancillary_composite:
+    section: "CBIC Circular 234/28/2024-GST, para 6.3"
+    rule: "Ancillary services a GTA provides in the course of road transport (loading/unloading, packing, transhipment, temporary warehousing, etc.) are a composite supply of transport of goods, taxed like the principal supply. Invoicing them separately does not, by itself, change this."
+    status: secondary
+    sources: [circ_234_28_2024]
+
+  gst.gta.detention:
+    rule: "No CBIC circular, AAR or court ruling names detention/demurrage. Default in this system: bill detention on the SAME LR/bill as the trip, described as 'detention in relation to transport of goods', with the same GST treatment as the freight (composite supply, CGST s.2(30) and s.8(a)). Flag to the owner as a judgement call."
+    risk_flag: detention_gst_classification   # a departmental view treats detention as vehicle rental at 18%
+    avoid_citing: "Notification 22/2018-CT(R) — widely mis-cited for detention; do not use."
+    status: judgement
+    sources: [circ_234_28_2024, detention_gst_forum]
+
+  gst.bill.decision_tree:
+    # bill.py implements exactly this order
+    steps:
+      - "1. Does the operator issue an LR/bilty for this trip? No -> Entry 18 exempt, no GST on bill."
+      - "2. Is the consignment exempt under Entry 21 (agri produce, <=1500/consignment, <=750/consignee, listed goods)? Yes -> exempt."
+      - "3. Is an Annexure V forward-charge option on file for this FY? Yes -> charge 5% or 18% (per option) on the bill, with Annexure III text."
+      - "4. No option: is the recipient an RCM category? Yes -> bill without GST, print 'GST payable by recipient under reverse charge'."
+      - "5. Otherwise -> no GST collectable; flag for owner."
+    status: secondary
+    sources: [notif_12_2017_ctr, notif_13_2017_ctr, notif_06_2023_ctr]

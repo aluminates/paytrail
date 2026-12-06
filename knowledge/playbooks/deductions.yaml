@@ -1,0 +1,408 @@
+# Deduction taxonomy: the single source of truth for the deduction loop.
+#
+# Flow per remittance line:
+#   1. SIE Decide classifies reason_text -> candidate tags (using `signals`).
+#   2. verify.py runs the tag's `checks` against the evidence store (deterministic).
+#   3. Verdict = first matching `verdict_rules` entry. Claude may only choose between
+#      verdicts the checks allow; it never sets an amount.
+#   4. Claude drafts a reply from `reply_points`, citing `legal_basis` rule ids;
+#      the draft checker matches every number and rule id to the store.
+#
+# verdicts: contest | accept | partial (contest the excess) | review (owner/human) | follow_up
+meta:
+  version: 2
+  last_reviewed: 2026-12-05
+  defaults:
+    waive_below_inr: 200          # relationship layer may suggest waiving below this
+    owner_review_above_inr: 10000 # mirrors review.max_auto_contest_amount
+  # Two-step tagging: SIE Decide picks the family from the reason text; inside `tds` and
+  # `shortage` the EVIDENCE picks the exact tag (verify/engine.py refine()); elsewhere Decide
+  # picks among the family's tags. A reason that names another LR is always CROSS_LR_ADJUSTMENT.
+  families:
+    tds: {description: "tax deducted at source (TDS) withheld from the freight payment", keywords: [tds, "194c", "393", "tax deducted", "टीडीएस"]}
+    gst: {description: "GST withheld, refused or disputed on the freight bill", keywords: [gst, gstr, "2b", igst, cgst, "reverse charge"]}
+    shortage: {description: "goods received short, damaged or torn, or an insurance claim recovered", keywords: [shortage, "short", "less received", damage, damaged, torn, claim, insurance, "कम माल"]}
+    time: {description: "a penalty for late delivery, late POD, vehicle non-placement or e-way bill expiry", keywords: [late, delay, "ld ", penalty, "non placement", indent, expiry, "pod late"]}
+    charges: {description: "a charge deducted: unloading or hamali, detention struck off, rate difference, advance, overload, GPS, challan, toll or commission", keywords: [hamali, unloading, detention, halting, "rate diff", "rate difference", advance, overload, gps, challan, toll, commission, munshiana, admin, documentation, "other charges", "हमाली"]}
+    documents: {description: "payment held or reduced because the original POD or a document was not received", keywords: ["original pod", "hard copy", "pod not received"]}
+    misc: {description: "bank or NEFT charges, rounding, an adjustment against another bill, or a duplicate payment", keywords: ["bank charges", "neft charges", rounding, adj, "set off", "previous bill", "old lr", duplicate]}
+
+tags:
+
+  # ---------------- TDS ----------------
+  TDS_EXEMPT_DECLARED:
+    family: tds
+    description: "TDS deducted although a valid transporter declaration with PAN was on file before payment."
+    signals: {en: ["TDS", "194C", "393", "tax deducted"], hi: ["टीडीएस", "कर कटौती"]}
+    required_evidence: [declaration_on_file, declaration_date, declaration_tax_year, operator_pan, trucks_owned_max_in_year]
+    checks:
+      - declaration_signed_date <= first_payment_date_in_tax_year   # must precede the first credit/payment
+      - declaration_tax_year == tax_year(payment_date)              # renewed every tax year
+      - peak_vehicles_owned_in_tax_year <= tds.exemption.transporter.max_goods_carriages   # peak, not year-end
+      - pan_on_declaration == operator_pan
+    verdict_rules:
+      - {if: "all checks pass", verdict: contest, amount: "full TDS amount"}
+      - {if: "declaration missing or dated after the payment", verdict: accept, note: "TDS was correct. Send the declaration now for future payments; claim credit via Form 168 (R2)."}
+    legal_basis: [tds.exemption.transporter, tds.remedy.sequence]
+    remedy: R1
+    reply_points:
+      - "Declaration under s.393(4) with PAN was furnished on <declaration_date> (attached)."
+      - "Request refund of INR <amount> and a Form 140 correction."
+    owner_review_if: ["amount > owner_review_above_inr"]
+
+  TDS_WRONG_RATE:
+    family: tds
+    description: "2% deducted from an individual/HUF operator (should be 1%), or 20% applied although PAN was furnished."
+    signals: {en: ["TDS 2%", "TDS @2", "20%"], hi: []}
+    required_evidence: [operator_pan, tds_base, tds_amount]
+    checks:
+      - expected_rate = rate_for(pan_holder_type(operator_pan))   # tds.pan.holder_type (4th PAN char)
+      - excess = tds_amount - round(tds_base * expected_rate)
+      - excess > tds.rounding.tolerance_inr
+    verdict_rules:
+      - {if: "excess > tolerance", verdict: partial, amount: excess}
+      - {else: true, verdict: accept}
+    legal_basis: [tds.contractor.rate, tds.pan.holder_type, tds.no_pan_rate]
+    remedy: R1
+    reply_points: ["PAN <pan> is an individual/HUF PAN; the rate under s.393(1) Sl.6(i) is 1%. Excess INR <excess>."]
+
+  TDS_ON_GST:
+    family: tds
+    description: "TDS computed on the GST-inclusive amount although GST was shown separately."
+    signals: {en: ["TDS on invoice value", "TDS on gross"], hi: []}
+    required_evidence: [bill_gst_shown_separately, freight_ex_gst, tds_amount, tds_rate_applied]
+    checks:
+      - tax_mode in (FCM5, FCM18)             # under RCM there is no GST on the bill; tag cannot apply
+      - bill_gst_shown_separately == true
+      - excess = tds_amount - round(freight_ex_gst * tds_rate_applied)
+    verdict_rules:
+      - {if: "excess > tds.rounding.tolerance_inr", verdict: partial, amount: excess}
+      - {else: true, verdict: accept}
+    legal_basis: [tds.base.excludes_gst, tds.rounding]
+    note: "Draft cites 'CBDT Circular 23/2017'; no 2025-Act re-issue was found, so the owner confirms before sending."
+    reply_points: ["GST of INR <gst> is shown separately on bill <bill_no>; TDS applies to INR <freight_ex_gst>."]
+
+  TDS_BELOW_THRESHOLD:
+    family: tds
+    description: "TDS deducted when no single payment exceeded 30,000 and the tax-year aggregate stayed within 1,00,000."
+    signals: {en: ["TDS"], hi: []}
+    required_evidence: [payer_payments_this_tax_year]
+    checks:
+      - max_single_payment <= tds.contractor.threshold.single_payment_limit
+      - aggregate_this_tax_year <= tds.contractor.threshold.aggregate_limit_tax_year
+      - "projection: will aggregate cross 1,00,000 before year end? (if yes -> accept; TDS will apply to the whole year)"
+    verdict_rules:
+      - {if: "both limits respected and no projected crossing", verdict: contest}
+      - {else: true, verdict: accept}
+    legal_basis: [tds.contractor.threshold]
+
+  TDS_VALID:
+    family: tds
+    description: "TDS correctly deducted at the right rate and base."
+    checks: [rate_ok, base_ok, no_valid_declaration_before_payment, "abs(difference) <= tds.rounding.tolerance_inr"]
+    verdict_rules: [{verdict: accept}]
+    also_not_an_error: "Payer deducted NO TDS because it is an individual/HUF not liable to audit (tds.deductor_scope)."
+    follow_up: "Check Form 168 after the quarter's Form 140 due date; if missing -> TDS_NOT_IN_168."
+    legal_basis: [tds.contractor.rate, tds.forms, tds.deductor_scope, tds.rounding]
+
+  TDS_NOT_IN_168:
+    family: tds
+    description: "TDS deducted on the remittance but missing or short in Form 168/AIS after the statement due date."
+    required_evidence: [form_168_extract, remittance_tds_amount, quarter]
+    checks: [form_168_amount < remittance_tds_amount, today > statement_due_date(quarter)]
+    verdict_rules: [{verdict: follow_up, amount: "difference"}]
+    legal_basis: [tds.forms, tds.remedy.sequence, tds.correction_window]
+    remedy: R3
+    reply_points: ["TDS of INR <amount> deducted on <date> is not reflected in Form 168; request filing/correction of Form 140 and Form 131."]
+
+  # ---------------- GST ----------------
+  GST_WITHHELD_PENDING_FILING:
+    family: gst
+    description: "Payer withholds the GST portion until the invoice appears in their GSTR-2B / our GSTR-1."
+    signals: {en: ["GST hold", "GSTR", "2B", "pending GST"], hi: []}
+    applies_only_if: "bill charged GST under forward charge (Annexure V on file)"
+    checks: [invoice_reported_in_gstr1, gstr1_period_filed]
+    verdict_rules:
+      - {if: "reported and filed", verdict: contest, amount: "withheld GST"}
+      - {else: true, verdict: follow_up, note: "File/fix GSTR-1 first."}
+    legal_basis: [gst.gta.forward_charge_option]
+
+  GST_BILLED_BUT_RCM:
+    family: gst
+    description: "Payer refuses GST on the bill because they pay under RCM; operator had no Annexure V option."
+    signals: {en: ["reverse charge", "rcm", "gst not payable"]}
+    checks: [annexure_v_on_file_for_fy == false, recipient_is_rcm_category]
+    verdict_rules:
+      - {if: "checks pass", verdict: accept, note: "Operator error: re-issue bill without GST and with the reverse-charge line."}
+      - {else: true, verdict: contest}
+    legal_basis: [gst.gta.rcm_recipients, gst.gta.forward_charge_option, gst.gta.invoice_text]
+
+  GST_RATE_DISPUTE:
+    family: gst
+    description: "Payer disputes 18% vs 5% vs 12% on the freight."
+    signals: {en: ["gst rate", "12%", "18%"]}
+    checks: [option_on_file, invoice_date_vs_2025_09_22]
+    verdict_rules: [{if: "billed rate == rate for option and date", verdict: contest}, {else: true, verdict: accept}]
+    legal_basis: [gst.gta.rates]
+
+  # ---------------- Shortage / damage ----------------
+  SHORTAGE_POD_CLEAN:
+    family: shortage
+    description: "Shortage deducted but the POD is stamped, signed and carries no shortage remark."
+    signals: {en: ["shortage", "short", "less received", "qty diff"], hi: ["कम माल", "शॉर्टेज"]}
+    required_evidence: [pod_image, pod_stamp_present, pod_signature_present, pod_remark_type, s16_notice_received]
+    checks:
+      - pod_stamp_present and pod_signature_present
+      - pod_remark_type == clean
+      - pod_ocr_confidence >= review.min_ocr_confidence
+    verdict_rules:
+      - {if: "all pass", verdict: contest, amount: "full deduction"}
+      - {if: "pod_ocr_confidence low", verdict: review}
+    legal_basis: [carriage.pod_remark_rule, carriage.notice_180_days, carriage.liability.loss_damage]
+    reply_points:
+      - "POD for LR <lr_no> was signed and stamped on <date> with no remark (attached)."
+      - "No written notice of shortage has been received; please share the receiving record if you hold one."
+
+  SHORTAGE_POD_REMARK:
+    family: shortage
+    description: "Shortage deducted and the POD records a shortage."
+    checks:
+      - remark_qty = pod_short_qty
+      - deducted_value <= remark_qty * unit_value     # unit value from the invoice
+    verdict_rules:
+      - {if: "deducted_value <= remark value", verdict: accept}
+      - {if: "deducted_value > remark value", verdict: partial, amount: "deducted_value - remark value"}
+    legal_basis: [carriage.liability.loss_damage]
+    note: "Seeded case: accept and record."
+
+  SHORTAGE_WITHIN_TOLERANCE:
+    family: shortage
+    description: "Weight shortage within the contract tolerance (moisture/transit loss)."
+    checks: ["abs(dispatched_kg - delivered_kg) / dispatched_kg * 100 <= shipper.weight_tolerance_pct"]
+    default_tolerance_pct: {cement: 0.25, fertiliser: null, fmcg: null}   # cement 0.2-0.3% (vendor-cited); others learned per shipper
+    evidence_preferred: [weighbridge_slip_loading, weighbridge_slip_unloading, pod_remark]
+    verdict_rules: [{if: "within tolerance", verdict: contest}, {else: true, verdict: partial, amount: "value of excess over tolerance"}]
+    legal_basis: []   # contract term (shipper profile), not statute
+
+  DAMAGE_DEDUCTION:
+    family: shortage
+    description: "Deduction for damaged goods."
+    signals: {en: ["damage", "damaged", "torn", "broken"]}
+    checks: [pod_remark_type in (damaged, wet), damage_value_supported]
+    verdict_rules: [{if: "POD clean", verdict: contest}, {else: true, verdict: review}]
+    legal_basis: [carriage.liability.loss_damage, carriage.notice_180_days]
+
+  # ---------------- Time ----------------
+  LATE_DELIVERY_PENALTY:
+    family: time
+    description: "Penalty for delivering late."
+    signals: {en: ["late", "delay", "LD", "penalty"], hi: ["देरी", "लेट"]}
+    required_evidence: [dispatch_ts, delivery_ts, agreed_transit_days, eway_valid_until, freight_amount, delay_cause_evidence]
+    checks:
+      - delivered_within_agreed_transit
+      - delivered_within_eway_validity
+      - penalty_amount <= freight_amount         # carriage.liability.delay_cap
+      - delay caused at consignee (waiting at gate) -> not operator's fault
+    verdict_rules:
+      - {if: "on time by agreed transit", verdict: contest}
+      - {if: "late but penalty > freight", verdict: partial, amount: "penalty - freight"}
+      - {if: "late and penalty clause agreed", verdict: accept}
+      - {else: true, verdict: review}
+    legal_basis: [carriage.liability.delay_cap, doc.eway_bill]
+
+  POD_LATE_SUBMISSION:
+    family: time
+    description: "Penalty for submitting the POD late."
+    signals: {en: ["pod late", "late pod", "pod delay", "pod submission"]}
+    checks: [pod_submission_clause_agreed, pod_submitted_ts <= deadline]
+    verdict_rules: [{if: "no clause or submitted on time", verdict: contest}, {else: true, verdict: accept}]
+    legal_basis: [contract.unilateral_set_off]
+
+  # ---------------- Charges ----------------
+  DETENTION_DISALLOWED:
+    family: charges
+    description: "Payer strikes out the detention line on our bill."
+    signals: {en: ["detention", "halting", "not payable", "detention disallowed"]}
+    required_evidence: [detention_terms_source, arrival_ts_sources, release_ts_sources, free_time_hours, rate_per_day]
+    checks:
+      - detention_terms_agreed (rate card / booking confirmation / WhatsApp acceptance)
+      - every claimed hour bracketed by two independent timestamps (driver 'reached' msg, voice-note ts, gate pass, POD in/out time). FASTag only corroborates the arrival window; it never brackets the wait.
+      - hours = release - arrival - free_time; amount = ceil_days(hours) * rate (per shipper rounding rule)
+    verdict_rules:
+      - {if: "terms in contract.detention.claimable_if_any and timestamps bracket", verdict: contest}
+      - {if: "no agreed terms", verdict: review, note: "Treat as goodwill_request; relationship layer suggests waive or negotiate."}
+    legal_basis: [contract.detention, gst.gta.detention]
+
+  UNAGREED_CHARGE:
+    family: charges
+    description: "Deduction for a charge not in the agreement ('admin', 'documentation', 'misc', 'penalty' without a clause). Hamali has its own tag."
+    signals: {en: ["admin", "documentation", "misc", "other charges"], hi: []}
+    checks: [charge_in_rate_agreement == false]
+    verdict_rules: [{if: "not in agreement", verdict: contest}, {else: true, verdict: accept}]
+    legal_basis: [contract.unilateral_set_off]
+
+  RATE_DIFFERENCE:
+    family: charges
+    description: "Paid at a lower freight rate than agreed."
+    signals: {en: ["rate diff", "rate difference", "short rate"]}
+    checks: ["agreed_rate (booking evidence) > paid_rate", "difference = (agreed - paid) * qty"]
+    verdict_rules: [{if: "agreed rate evidenced", verdict: contest, amount: difference}, {else: true, verdict: review}]
+    legal_basis: []
+
+  ADVANCE_ADJUSTMENT:
+    family: charges
+    description: "Deduction labelled as advance already paid (diesel/cash advance)."
+    signals: {en: ["advance", "diesel advance", "cash advance"]}
+    checks: [advance_recorded_in_ledger, advance_amount_matches]
+    verdict_rules: [{if: "matches ledger", verdict: accept}, {else: true, verdict: partial, amount: "difference"}]
+    legal_basis: []
+
+  SMALL_DIFFERENCE:
+    family: misc
+    description: "Bank charges, rounding, or unexplained amounts below the waive threshold."
+    signals: {en: ["rounding", "round off"]}
+    checks: ["amount < defaults.waive_below_inr"]
+    verdict_rules: [{verdict: accept, note: "Relationship layer may waive."}]
+
+  UNEXPLAINED:
+    family: misc
+    description: "No reason given or the classifier confidence is low."
+    verdict_rules: [{verdict: review, note: "Draft a polite request for the reason and supporting document."}]
+
+  # ---------------- Added in v2 (Track C research: industry practice, vendor feature lists) ----------------
+  HAMALI_UNLOADING:
+    family: charges
+    description: "Unloading/loading labour (hamali) deducted from freight."
+    signals: {en: ["unloading", "hamali", "loading charges", "labour"], hi: ["हमाली", "उतराई", "लोडिंग"], kn: ["ಹಮಾಲಿ"]}
+    checks: [contract_says_who_bears_hamali, lr_terms_on_hamali]
+    verdict_rules:
+      - {if: "contract or LR puts hamali on consignee/shipper", verdict: contest}
+      - {if: "contract puts hamali on transporter", verdict: accept}
+      - {else: true, verdict: review}
+    legal_basis: [contract.unilateral_set_off]
+
+  POD_LOST_ORIGINAL:
+    family: documents
+    description: "Payment held or penalised because the original/hard-copy POD was not received."
+    signals: {en: ["original POD", "POD not received", "hard copy"], hi: ["ओरिजिनल पीओडी"]}
+    checks: [pod_image_in_store, pod_courier_record, contract_requires_original_pod]
+    verdict_rules:
+      - {if: "contract does not require the original", verdict: contest, note: "Send the stamped POD image with timestamp."}
+      - {if: "original required and courier proof exists", verdict: contest}
+      - {else: true, verdict: follow_up, note: "Courier the original; release the hold."}
+    legal_basis: [contract.unilateral_set_off]
+
+  INSURANCE_CLAIM_RECOVERY:
+    family: shortage
+    description: "Shipper recovers an insurance 'claim' (loss/damage) from freight."
+    signals: {en: ["claim", "insurance"]}
+    checks: [pod_remark_type, s16_notice_received, booking_date_plus_180]
+    verdict_rules:
+      - {if: "POD clean and no written notice", verdict: contest}
+      - {if: "POD records loss/damage", verdict: review, note: "Owner checks the surveyor report and declared value."}
+    legal_basis: [carriage.liability.loss_damage, carriage.notice_180_days, carriage.pod_remark_rule]
+    owner_review_if: ["always"]
+
+  NON_PLACEMENT_PENALTY:
+    family: time
+    description: "Penalty for not placing a vehicle against an indent, or placing late."
+    signals: {en: ["non placement", "indent", "vehicle not placed", "placement penalty"], hi: []}
+    checks: [indent_accepted_by_operator, placement_ts <= indent_ts + agreed_window, penalty_clause_agreed]
+    verdict_rules:
+      - {if: "no accepted indent or no clause", verdict: contest}
+      - {if: "placed within window", verdict: contest}
+      - {else: true, verdict: accept}
+    legal_basis: [contract.unilateral_set_off]
+
+  OVERLOAD_PENALTY:
+    family: charges
+    description: "Penalty for overloading or excess-weight variance."
+    signals: {en: ["overload", "excess weight"]}
+    checks: [loaded_weight_from_weighbridge, vehicle_permitted_gvw, who_loaded_the_vehicle]
+    verdict_rules:
+      - {if: "loaded within permitted weight", verdict: contest}
+      - {if: "shipper loaded the vehicle beyond invoice weight", verdict: contest}
+      - {else: true, verdict: review}
+    legal_basis: [contract.unilateral_set_off]
+
+  GPS_NONCOMPLIANCE_PENALTY:
+    family: charges
+    description: "Penalty for GPS/tracking not working or not shared."
+    signals: {en: ["gps", "tracking"]}
+    checks: [tracking_clause_agreed, tracking_log_available]
+    verdict_rules:
+      - {if: "no clause or tracking log shows compliance", verdict: contest}
+      - {else: true, verdict: accept}
+    legal_basis: [contract.unilateral_set_off]
+
+  EWB_EXPIRY_FINE:
+    family: time
+    description: "Recovery of a fine for e-way bill expiry in transit."
+    signals: {en: ["e-way", "ewb", "expired", "eway"]}
+    checks: [ewb_valid_until, delivery_ts, delay_cause_at_consignee, who_generated_ewb]
+    verdict_rules:
+      - {if: "delivered within validity", verdict: contest}
+      - {if: "expiry caused by waiting at consignee", verdict: contest}
+      - {else: true, verdict: review}
+    legal_basis: [doc.eway_bill]
+
+  CHALLAN_TOLL_RECOVERY:
+    family: charges
+    description: "Traffic challan or toll recovered from freight."
+    signals: {en: ["challan", "toll", "traffic fine"]}
+    checks: [challan_vehicle_no == trip_vehicle_no, challan_ts within trip window, toll_included_in_rate]
+    verdict_rules:
+      - {if: "vehicle or time does not match the trip", verdict: contest}
+      - {if: "toll included in agreed freight", verdict: contest}
+      - {else: true, verdict: accept}
+    legal_basis: []
+
+  BROKER_COMMISSION:
+    family: charges
+    description: "Broker/agent commission or 'munshiana' cut from freight."
+    signals: {en: ["commission", "munshiana", "brokerage"], hi: ["कमीशन", "मुंशियाना"]}
+    checks: [booking_via_broker, commission_agreed_pct]
+    verdict_rules:
+      - {if: "commission matches agreed rate", verdict: accept}
+      - {if: "commission above agreed rate", verdict: partial, amount: "excess"}
+      - {else: true, verdict: review}
+    legal_basis: []
+
+  PAYMENT_CHARGES:
+    family: misc
+    description: "Bank, NEFT or payment-link charges deducted."
+    signals: {en: ["bank charges", "neft charges", "transaction charges"]}
+    checks: ["amount < defaults.waive_below_inr", contract_says_who_bears_charges]
+    verdict_rules:
+      - {if: "below waive threshold", verdict: accept}
+      - {else: true, verdict: contest}
+    legal_basis: []
+
+  CROSS_LR_ADJUSTMENT:
+    family: misc
+    description: "Deduction made against a different LR/bill (e.g. an old shortage set off on this payment)."
+    signals: {en: ["adjusted against", "set off", "previous bill", "old LR"], hi: []}
+    checks: [referenced_lr_exists, referenced_deduction_valid_on_its_own_tag]
+    verdict_rules:
+      - {if: "referenced LR resolves", verdict: review, note: "Re-run the referenced deduction through its own tag; verdict follows that tag."}
+      - {else: true, verdict: contest, note: "Ask which LR and why."}
+    legal_basis: [contract.unilateral_set_off]
+
+  DUPLICATE_PAYMENT_RECOVERY:
+    family: misc
+    description: "Payer recovers what it says was a duplicate earlier payment."
+    signals: {en: ["duplicate"]}
+    checks: [ledger_shows_two_receipts_for_same_bill]
+    verdict_rules:
+      - {if: "ledger confirms duplicate", verdict: accept}
+      - {else: true, verdict: contest, amount: "full recovery"}
+    legal_basis: []
+
+  MSMED_INTEREST_OMITTED:
+    family: receivable
+    description: "Not a deduction: a payment arrived after the s.15 due date without s.16 interest. Creates a receivable, not a dispute."
+    checks: [udyam_valid_at_supply, payment_date > s15_due_date(acceptance_date, agreed_days)]
+    verdict_rules:
+      - {if: "checks pass", verdict: review, note: "Compute s.16 interest; relationship layer decides whether to claim (ladder step s16_interest_notice)."}
+    legal_basis: [msmed.payment_period, msmed.interest, msmed.tone_policy]
+    owner_review_if: ["always"]

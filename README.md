@@ -1,83 +1,175 @@
-# POD to Payment Agent
+# POD-to-Payment
 
-**WhatsApp-native receivables agent for small Indian truck operators.**
-Turns a proof of delivery (POD) into a freight bill, checks every shipper deduction against evidence and Indian tax and legal rules, and escalates unpaid dues, with a human approving each step.
+A WhatsApp-first receivables agent for India's small truck operators (Infer-a-thon Track 1).
+It reads POD photos, voice notes and trip documents with **SIE small models**, checks every
+number in **Python against a tax and legal knowledge base**, uses **Claude** only where a
+driver or shipper has to reply, and sends **nothing without the owner's approval**.
 
-> Not legal, tax, or financial advice. Rules are encoded with explicit `status` and `effective_from` fields; verify against primary sources before relying on them.
+- Loop 1, at delivery: a POD without a stamp or signature gets a retake request in the driver's language.
+- Loop 2, at billing: a tax-correct freight bill (GST decision tree, detention bracketed by two independent timestamps), with every line linked to evidence.
+- Loop 3, after payment: every deduction is tagged (34 playbook tags), checked, and contested or accepted, with a reply that cites only verified facts and rules.
 
-## Why
+Status: **draft implementation**. It runs end to end offline. In mock mode the 30-trip gold set
+scores 17/18 deductions correct, 27/27 bills correct and 0 unapproved sends; the one miss is a
+documented honest miss. Live SIE and Claude are wired with the exact SDK call shapes, but have
+not been run against real keys yet: that is step 2 below.
 
-Operators with 1-10 trucks rarely lose money for lack of documents. They lose it to short-pays, disputed weights, unpaid detention, wrongly deducted TDS, and 45-90 day payment waits. Existing tools target enterprise shippers or ERP-equipped transporters. Vasooli is built for the owner who works from a phone, in a vernacular language, on WhatsApp.
+---
 
-## What it does
+## 1. Run it offline in five minutes (no keys needed)
 
-1. **Intake**: photos and voice notes of the LR/bilty, POD, weighbridge slip and e-way bill, via WhatsApp (Hindi, Kannada, English).
-2. **POD check**: stamp, signature, date and legibility; handwritten remarks (e.g. "2 bags short") are OCR'd and classified. A stamped POD with no remark is "clean".
-3. **Freight bill**: generated per GTA registration status and tax mode (RCM 5%, FCM 5%, FCM 18%).
-4. **Remittance reconciliation**: compares payment advice with the bill and assigns a reason code to each deduction (shortage, damage, detention, TDS, rate difference, late penalty, and so on).
-5. **Contest or accept**: each short-pay gets a validity score and a recommendation.
-6. **Evidence packet**: one PDF plus a WhatsApp summary, with every file hashed (SHA-256) for tamper evidence.
-7. **Escalation ladder**: nudge, statement of account, dispute packet, MSMED s.16 interest notice, MSME ODR filing, with an optional TReDS/financing path.
-
-## Rules encoded
-
-| Area | Rule |
-|---|---|
-| TDS exemption | s.393(4) transporter declaration (ten or fewer goods carriages at any time in the tax year) |
-| TDS on GST | Circular 23/2017 (no TDS on separately shown GST) |
-| TDS rounding | Nearest ₹10 (s.516), tolerance configurable |
-| GST | GTA registration exemption, RCM/FCM bill templates, detention classification risk flag |
-| E-way bill | Validity by distance, 180/360-day limits, expiry flagged |
-| Carriage by Road Act | s.16 180-day notice, limited to loss/damage claims (*Essemm Logistics v. Darcl*) |
-| MSMED | ss.15-16 45-day cap, interest at 3x Bank Rate compounded monthly, Udyam required |
-| Detention | Claimable only with a rate confirmation, LR terms, or paid precedent; otherwise a goodwill request |
-
-Every rule lives in `rules/*.yaml` with `status` (`official` | `secondary` | `unresolved`), `effective_from`, and `verify_against` fields.
-
-## Architecture
-
-```
-WhatsApp --> intake --> OCR/classify --> case store
-                                          |
-        rules engine (YAML) <-------------+
-                |
-        reconcile --> reason codes --> validity score
-                |
-        evidence packet (SHA-256) --> draft message --> human approval --> send
-```
-
-## Evidence integrity
-
-Every stored artifact (image, PDF, JSON) is hashed with **SHA-256** at ingestion. The hash, timestamp and source are recorded in the case log and printed in the evidence packet. Hashes prove integrity, not authorship.
-
-## Project layout
-
-```
-rules/        YAML rule sets with status and effective dates
-agent/        conversation, drafting and escalation logic
-ingest/       WhatsApp webhook, OCR, document classification
-reconcile/    remittance parsing, reason codes, scoring
-packets/      evidence packet builder
-mock/         synthetic e-way bills, LRs, remittance advices
-tests/
-```
-
-## Getting started
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node 18+ (dashboard only).
 
 ```bash
-git clone https://github.com/<you>/vasooli.git
-cd pod-to-payment
-cp .env.example .env     # add WhatsApp and model API credentials
-# install dependencies and run per your stack
+cp .env.example .env          # defaults: SIE_MODE=mock, LLM_MODE=mock, SQLite
+make install                  # venv + dependencies
+make data                     # renders 30 gold trips: photos, voice notes, remittances, answer key
+make test                     # 63 tests: knowledge, verifier, agents, outbox, API, gold regression
+make scorecard                # replays all 30 trips through the webhook and scores them
 ```
 
+`make scorecard` prints a table and writes `runs/<timestamp>/scorecard.md`. In mock mode, SIE
+answers from ground-truth sidecars and Claude is a scripted agent, so this measures the
+**logic**: verifier, deduction engine, loops, draft checker and outbox. Live mode measures the
+**reading** and **Claude** too.
 
-## Known gaps
+Look at the running app:
 
-- Gazette wording for the Income-tax Act 2025 provisions not yet verified.
-- No prescribed form found for the transporter declaration.
-- GST treatment of detention unresolved.
-- MSMED (Amendment) Act 2026 dispute sections 8-10 not yet in force.
+```bash
+make dashboard-build && make api     # http://localhost:8000: approvals, trips, deductions, reviews, scorecard
+```
 
+The database already holds the last scorecard run. To start fresh and watch drafts wait for
+approval: `python -m sim.timelapse --no-approve`, then approve them on the Approvals tab.
 
-Submission for Superlinked hackathon, Dec 2026.
+## 2. Connect SIE
+
+1. Get a key at console.superlinked.com and put it in `.env`:
+   ```
+   SIE_API_KEY=sk-sie-...
+   ```
+   For SIE Local, set `SIE_BASE_URL=http://localhost:8080` instead. OCR needs the
+   `cuda12-sglang-vision-extract` image and Decide needs `cuda12-transformers5`; see SIE's README.
+2. Optional but strongly advised: put a few real phone photos of bilties and PODs in
+   `data/real/photos/`, and Kannada and Hindi voice notes in `data/real/voice/` named `*_kn.ogg` or `*_hi.ogg`.
+3. Run the day-1 smoke test, with one real call per role:
+   ```bash
+   make smoke-sie
+   ```
+   It checks OCR, extraction, stamp detection (stamped and unstamped POD), Decide, MADLAD
+   (en→kn, en→hi, kn→en), guard (normal and injection), PII, and Whisper on your voice notes.
+   It also renders Kannada text for OCR if a Kannada font is installed. **The first calls can
+   take minutes while Serverless models cold-start.** Results are saved in `runs/smoke_sie-*.json`.
+4. Measure reading quality with SIE live and Claude mocked, on 4 trips:
+   ```bash
+   make live-read
+   ```
+   The scorecard's "Reading" table shows field accuracy per document and script. "Stamp
+   detection" shows true and false positives. Thresholds live in `knowledge/sie_models.yaml`.
+
+To swap a model, change one line in `knowledge/sie_models.yaml`, rerun `make live-read`, and
+record the result in `MODELS.md`.
+
+## 3. Connect Claude
+
+```
+ANTHROPIC_API_KEY=sk-ant-...
+```
+```bash
+make smoke-llm          # one tool call; prints the model served and the tokens used
+```
+The model id and limits (`max_steps`, `max_revisions`) are in `knowledge/agents.yaml`. The
+default is `claude-sonnet-5-5`.
+
+## 4. Live test runs
+
+| Command | SIE | Claude | Trips | What it shows |
+| --- | --- | --- | --- | --- |
+| `make live-read` | live | mock | T11 T16 T20 T26 | Reading quality only |
+| `make live-trips` | live | live | T11 T16 T20 T24 | POD retake, detention, TDS contest, shortage contest and a follow-up, end to end |
+| `make live-all` | live | live | all 30 | The demo scorecard |
+
+What to check after a live run:
+- `runs/<ts>/scorecard.md`: summary, misses (with the check that would catch them), and cost and latency.
+- In the dashboard, Approvals → *blocked*: drafts the draft checker or guard stopped. In live
+  mode this shows where Claude typed a number or cited an unverified rule. Each run also stores
+  its tool log in `agent_run.log`.
+- Rerun the same command: SIE results are cached by input hash in `runs/.sie_cache/`, so a
+  rerun costs only the Claude calls.
+
+Note: the gold voice notes are synthetic tones, so live Whisper returns nothing for them.
+Detention is still bracketed by the driver's "Reached" text, the gate pass and the POD time.
+Use `data/real/voice/` for real speech tests.
+
+## 5. Send your own WhatsApp messages (mock channel)
+
+```bash
+make seed && make api
+curl -X POST localhost:8000/webhook/mock -H 'content-type: application/json' \
+  -d '{"id":"m1","from":"+919845000101","type":"text","text":"Reached LR 4501","ts":"2026-10-01T22:30:00+05:30"}'
+# a photo: "type":"image", "media_b64": "<base64>", "mime":"image/jpeg", "text":"POD LR 4501"
+```
+The clerk can upload a remittance PDF or photo with `POST /api/uploads` (multipart `file`).
+The owner approves from the dashboard, or with WhatsApp buttons (`approve:<id>`) once the
+Cloud API is connected (`WHATSAPP_PROVIDER=cloud`; see `channel/whatsapp_cloud.py`).
+
+## 6. Production-shaped stack (Docker)
+
+```bash
+make up           # Postgres + MinIO + API (serves the dashboard) + worker, INLINE_JOBS=false
+docker compose exec api python scripts/seed_db.py
+docker compose exec api python -m sim.timelapse --no-reset
+```
+
+## Layout
+
+```text
+knowledge/        tax and legal rules (YAML), deduction playbook, extraction schemas, model ids, agent settings, briefs
+src/podpay/
+  channel/        webhook, mock WhatsApp, WhatsApp Cloud API              (layer 1)
+  orchestrator/   jobs (SKIP LOCKED), trip state machine, workflows, scheduler, worker
+  read/           sie_client (the only SIE caller), ocr, extract, stamp, speech, translate, decide, guard, pii  (layer 2)
+  verify/         formats, documents, pod, detention, eway, weight, tds, gst, msmed, draft_check, engine (34 tags)  (layer 3)
+  billing/        GST decision tree, bill assembly, HTML/PDF
+  deductions/     remittance parser, classify, context, verdicts
+  relationship/   shipper profile, escalation ladder
+  agents/         runtime (tool loop + judged submit), tools, schemas, prompts, 4 loops   (layer 4)
+  outbox/         drafts → checks → owner approval → exactly-once send     (layer 5)
+  observability/  JSON logs, spans, run report (SIE calls, tokens, ₹)
+  api/            FastAPI: webhooks, dashboard API, approvals, scorecard
+dashboard/        React (Vite): approvals (WhatsApp style), trips, deductions, reviews, scorecard
+data/generate/    synthetic world + 30 gold trips with an independent answer key
+sim/              time-lapse replay through the webhook, owner persona
+eval/             scorecard
+scripts/          smoke_sie, smoke_llm, seed_db, reset
+tests/            unit, integration, gold regression
+```
+
+`docs/ARCHITECTURE.md` maps the design doc to this code.
+
+## Guardrails Claude can't argue with
+
+1. **No numbers from Claude.** Drafts use `{{fact:key}}` and `{{rule:id}}`. Any digit in any
+   script blocks the draft (`verify/draft_check.py`).
+2. **Verdicts come from the verifier.** Claude picks among `allowed_verdicts`; amounts are computed in `verify/engine.py`.
+3. **Law only from `knowledge/`.** A background rule needs `{{note:verify}}`. A judgement rule never goes into a draft.
+4. **No send tool.** The outbox sends only approved rows. Disputes above ₹10,000 need the evidence opened first.
+5. **PII is masked before Claude** (regex plus pii-redact) and unmasked only in the outbox.
+6. **Bounded runs.** A step limit and one revision; a failed run goes to the human review queue.
+7. **Guard on both sides.** Inbound shipper text and outbound drafts both pass Qwen3Guard.
+
+## Changing a rule
+
+Edit `knowledge/rules/*.yaml` or `knowledge/playbooks/deductions.yaml`, then run `make validate test`.
+Every decision row stores the `knowledge_version` hash. Open items are in `knowledge/gaps.md`;
+a CA should review every rule whose status is `secondary`, `background` or `judgement` before
+production. This system gives no tax or legal advice: the owner decides.
+
+## Draft: known gaps and TODO
+
+- Live SIE and Claude are untested against real keys (call shapes match the SDK and the cookbook).
+- The remittance parser knows one SAP-like layout. Real payers vary, so unknown layouts go to the clerk.
+- Kannada handwriting OCR is unverified: no SIE OCR model lists Kannada (the scorecard's honest-miss story).
+- WhatsApp Cloud API: template messages for sends outside the 24-hour window are still to do.
+- Alembic migrations and row-level security on child tables are still to do (`src/podpay/db/README.md`).
+- The bill PDF needs WeasyPrint (`pip install -e ".[pdf]"`); HTML works without it.

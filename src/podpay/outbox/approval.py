@@ -1,0 +1,29 @@
+"""Owner actions from WhatsApp buttons ('approve:12' / 'reject:12') or the dashboard."""
+
+from __future__ import annotations
+
+from sqlalchemy.orm import Session
+
+from podpay.knowledge import Knowledge
+from podpay.outbox.outbox import ApprovalRefused, approve, reject
+from podpay.read.sie_client import SIEGateway
+
+
+def handle_button(session: Session, payload: str, by: str, k: Knowledge, gateway: SIEGateway) -> str:
+    action, _, raw_id = payload.partition(":")
+    if not raw_id.isdigit():
+        return "unknown action"
+    message_id = int(raw_id)
+    if action == "approve":
+        try:
+            approve(session, message_id, by, k, gateway)
+            return f"draft {message_id} sent"
+        except ApprovalRefused as error:
+            return f"draft {message_id} not sent: {error}"
+    if action == "reject":
+        reject(session, message_id, by, "rejected on WhatsApp")
+        from podpay.orchestrator.jobs import dispatch
+
+        dispatch("redraft", {"message_id": message_id}, key=f"redraft:{message_id}")
+        return f"draft {message_id} rejected; a new draft will follow"
+    return "unknown action"

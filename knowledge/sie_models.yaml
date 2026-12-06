@@ -1,0 +1,61 @@
+# SIE model choices. One line per model = a one-line swap (cookbook convention).
+# Ids verified against superlinked/sie packages/sie_server/models/*.yaml (5-6 Dec 2026).
+# Local images: OCR needs the cuda12-sglang-vision-extract image (or transformers5);
+# Decide needs transformers5. Serverless: set SIE_API_KEY; first calls may take minutes (cold start).
+serverless_base_url: https://api.superlinked.com
+
+models:
+  ocr:            PaddlePaddle/PaddleOCR-VL-1.5     # 111 langs incl. Devanagari, handwriting in training; NO Kannada listed
+  ocr_fallback:   lightonai/LightOnOCR-3-4B          # cookbook default; printed English/Hindi
+  ocr_alt:        zai-org/GLM-OCR                    # Indic coverage unverified
+  speech:         openai/whisper-large-v3-turbo      # Hindi + Kannada; NOT parakeet (25 European langs)
+  translate:      google/madlad400-3b-mt             # generate(); prefix <2en>/<2hi>/<2kn>; 512 in / 512 out
+  extract:        fastino/gliner2-large-v1           # English fields; ~512 tokens per item
+  extract_multi:  fastino/gliner2.5-multi-v1         # multilingual alternative for Hindi/Kannada text
+  relations:      knowledgator/gliner-relex-large-v1.0
+  decide:         fastino/GLiNER2.5-multi-Decide     # multilingual; 2,048-token window
+  decide_alt:     convaiinnovations/laya-multilingual
+  detect:         IDEA-Research/grounding-dino-base  # stamp and signature boxes
+  detect_alt:     google/owlv2-base-patch16-ensemble
+  guard:          Qwen/Qwen3Guard-Gen-4B             # chat_completions; answers "Safety: ..." / "Categories: ..."
+  guard_alt:      ibm-granite/granite-guardian-3.0-2b
+  pii:            superlinked/pii-redact             # returns spans; caller masks
+
+# Per-role call options (sent with the request).
+options:
+  speech:
+    timestamp_granularities: [segment]
+    # language is set per call from the driver's profile (kn | hi); omit to auto-detect
+  detect:
+    labels: ["rubber stamp", "handwritten signature"]
+    box_threshold: 0.25
+    text_threshold: 0.25
+  translate:
+    max_new_tokens: 400
+    temperature: 0.0
+  guard:
+    max_completion_tokens: 64
+  pii:
+    labels: [person, phone number, permanent account number, tax identification number, bank account number, street address]
+
+# Thresholds the reading layer uses (the verifier's thresholds live in rules/ and playbooks/).
+thresholds:
+  max_image_edge_px: 2048
+  min_ocr_chars: 60            # shorter OCR text = unreadable -> human review
+  min_stamp_score: 0.30        # detector score to count a stamp as present
+  min_signature_score: 0.30
+  extract_window_words: 180
+  extract_window_overlap_words: 30
+  min_decide_score: 0.50       # top tag probability below this -> UNEXPLAINED / review
+  min_decide_margin: 0.15
+
+# Optional prices for the run report. Leave null where unknown; the report then shows calls and
+# seconds only. whisper-large-v3-turbo's audio-minute price is from superlinked.com/models.
+prices_usd:
+  openai/whisper-large-v3-turbo: {per_audio_minute: 0.00276}
+
+day1_smoke_tests:
+  - "Kannada printed + handwritten bilty through ocr and ocr_fallback"
+  - "Hindi and Kannada WhatsApp .ogg voice note through speech"
+  - "madlad <2kn> round trip on a 2-line reply"
+  - "grounding-dino 'rubber stamp' and 'handwritten signature' prompts on 5 phone photos of PODs"

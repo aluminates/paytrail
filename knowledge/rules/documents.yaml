@@ -1,0 +1,85 @@
+# Document formats and validity rules used by read.py (extraction schema) and verify.py.
+meta:
+  domain: documents
+  last_reviewed: 2026-12-04
+
+rules:
+  doc.lr:
+    names: ["Lorry Receipt", "LR", "bilty", "GR (goods receipt)", "consignment note", "builty"]
+    rule: "Issued by the transporter at loading. Issuing it makes the operator a GTA for GST."
+    expected_fields: [lr_no, lr_date, consignor_name, consignor_gstin, consignee_name, consignee_gstin, from_place, to_place, vehicle_no, packages, description, actual_weight_kg, charged_weight_kg, freight_amount, freight_basis, invoice_no, invoice_value, eway_bill_no, gst_payable_by]
+    gst_payable_by_values: [consignor, consignee, transporter]
+    status: secondary
+    sources: [notif_12_2017_ctr]
+
+  doc.pod:
+    rule: "Proof of delivery is usually the consignee's copy of the LR (or the invoice) stamped, signed and dated at receipt, with any remark about shortage or damage."
+    expected_fields: [lr_no, received_date, received_time, receiver_name, stamp_present, signature_present, remark_text, remark_type, short_qty, damaged_qty]
+    remark_types: [clean, short, damaged, torn, wet, under_protest, late, other]
+    remark_examples: ["Recd 598 bags, 2 bags short", "3 bags torn", "Recd under protest"]
+    clean_rule: "Stamp present and no remark = clean. Any handwritten remark must be OCR'd and classified; low confidence -> human review."
+    lr_copies: [consignor, consignee, driver_truck, office_accounts]   # pre-printed, serially numbered, 3-4 carbon copies; POD is usually the consignee copy
+    acceptance: "A clean, signed, stamped POD is the system's evidence of acceptance (MSMED s.15 day zero) and its strongest rebuttal to shortage/damage deductions."
+    status: secondary
+    sources: [carriage_by_road_2007]
+
+  doc.eway_bill:
+    section: "CGST Rule 138; Form GST EWB-01"
+    required_when: "consignment value > INR 50,000 (some states set lower intra-state limits)"
+    number_regex: '^[0-9]{12}$'
+    number_check: warn          # one source says alphanumeric; warn, do not reject
+    part_a: [supplier_gstin, recipient_gstin, delivery_pin, doc_no, doc_date, value, hsn]
+    part_b: "vehicle number for road transport; the transport document (LR) number is optional. A missing LR number in Part B is NOT a defect."
+    validity:
+      section: "Rule 138(10), since 1 Jan 2021"
+      normal_km_per_day: 200     # 1 day per 200 km or part -> valid_days = ceil(km/200)
+      odc_km_per_day: 20         # over-dimensional cargo / multimodal with ship
+      clock_starts: "first Part B entry"
+      expiry: "23:59 of the last computed day (a day runs to midnight following generation; background)"
+      extension: "within 8 hours before or after expiry"
+      max_total_with_extensions_days: 360       # GSTN advisory 17 Dec 2024, from 1 Jan 2025
+    generation_limits:
+      max_document_age_days: 180                # EWB only for documents dated within 180 days (from 1 Jan 2025)
+      mfa_mandatory_from: 2025-04-01            # secondary
+    uses: ["LR number cross-match (when present)", "late-delivery rebuttal: delivered within validity", "dispatch timestamp", "delivery after expiry = shipper's argument and a penalty risk"]
+    status: secondary
+    sources: [cgst_rules, gstn_ewb_advisory_2024_12_17]
+
+  doc.gstin:
+    section: "CGST Rule 10(1)"
+    regex: '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'
+    structure: {state_code: "1-2", pan: "3-12", entity_no: "13", default_z: "14", check_char: "15"}
+    checksum:
+      alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+      method: "For the first 14 chars, value v = index in alphabet; factor 1 at odd positions, 2 at even (1-based); p = v*factor; sum += p//36 + p%36. check = alphabet[(36 - sum%36) % 36]."
+      test_pass: ["27AAPFU0939F1ZV"]
+      test_fail: ["27AABCU9603R1ZM"]   # widely copied example, fails (should end N)
+    cross_checks:
+      - "PAN inside GSTIN must equal the PAN used for TDS on the same party"
+      - "State code should match the consignee's delivery state (warn only)"
+    status: secondary
+    sources: [cgst_rules, gstin_checksum_dev]
+
+  doc.pan:
+    regex: '^[A-Z]{5}[0-9]{4}[A-Z]$'
+    holder_type_position: 4    # see tds.pan.holder_type
+    status: secondary
+    sources: [pan_structure]
+
+  doc.remittance_advice:
+    rule: "Payer's statement of what was paid against which invoices, with deductions and reasons. Format varies (ERP PDF, email body, Excel, bank narration). TDS shown here must be reconciled to Form 168 before credit is assumed."
+    expected_fields: [payer_name, payment_date, utr_or_ref, invoice_refs, gross_amount, deductions: [reason_text, amount, invoice_ref], net_paid]
+    sap_style_columns: [document_no, reference_bill_no, gross, tds, deduction_amount, deduction_reason_short, net]
+    bank_narration_example: "NEFT-UTR<16-22 chars>-SHIPPERNAME"
+    status: judgement
+    sources: []
+
+  doc.s393_4_declaration:
+    rule: "Operator's annual declaration for TDS exemption. See tds.exemption.transporter for fields and timing."
+    status: secondary
+    sources: [transporter_decl_taxguru_2026]
+
+  doc.vehicle_no:
+    regex: '^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{4}$'   # e.g. KA25AB1234, after removing spaces/hyphens; BH-series handled separately
+    status: background
+    sources: []

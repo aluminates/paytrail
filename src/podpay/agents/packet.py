@@ -1,0 +1,100 @@
+"""Loop 2: tailor the bill packet. A fixed workflow for ordinary payers; the agent only for
+payers whose history shows rejections or frequent deductions."""
+
+from __future__ import annotations
+
+from sqlalchemy.orm import Session
+
+from podpay.agents import prompts
+from podpay.agents.runtime import AgentSpec, Tool, run
+from podpay.agents.schemas import BILL_PACKET
+from podpay.agents.tools import declaration_evidence, evidence_ids_for_trip, trip_tools
+from podpay.db import repositories as repo
+from podpay.db.models import Bill, Contract, Message, Operator, Shipper, Trip
+from podpay.knowledge import Knowledge
+from podpay.outbox.outbox import create_draft
+from podpay.read.pii import PiiMap
+from podpay.read.sie_client import SIEGateway
+from podpay.relationship.profile import profile
+from podpay.verify import draft_check
+from podpay.verify.draft_check import fact
+from podpay.verify.tds import tax_year
+
+FIXED_NOTE = ("Dear {{fact:payer}} accounts team,\nPlease find bill {{fact:bill_no}} for LR {{fact:lr_no}} "
+              "({{fact:route}}) for {{fact:bill_total}}, with the stamped proof of delivery attached. "
+              "{{fact:tax_note}}\nPayment is due by {{fact:due_date}}. Thank you.")
+
+
+def bill_facts(session: Session, bill: Bill, trip: Trip, shipper: Shipper, contract: Contract | None) -> dict:
+    from podpay.verify.msmed import due_date
+
+    facts = {"payer": fact(shipper.name), "bill_no": fact(bill.bill_no, "ref"), "lr_no": fact(trip.lr_no, "ref"),
+             "route": fact(trip.route), "bill_total": fact(bill.total, "money"), "tax_note": fact(bill.tax_note)}
+    if trip.accepted_on and contract:
+        from podpay.knowledge import get_knowledge
+
+        facts["due_date"] = fact(due_date(trip.accepted_on, contract.credit_days, contract.written_agreement, get_knowledge()), "date")
+    else:
+        facts["due_date"] = fact(bill.bill_date, "date")
+    det = next((line for line in bill.lines if line.kind == "detention"), None)
+    if det:
+        facts["detention_amount"] = fact(det.amount, "money")
+        facts["detention_hours"] = fact(det.quantity, "hours")
+    return facts
+
+
+def unusual(session: Session, shipper: Shipper) -> bool:
+    p = profile(session, shipper)
+    return (p.get("dispute_rate") or 0) >= 0.3
+
+
+def run_packet(session: Session, bill: Bill, trip: Trip, k: Knowledge, gateway: SIEGateway,
+               feedback: str | None = None) -> Message | None:
+    shipper = session.get(Shipper, trip.shipper_id)
+    operator = session.get(Operator, trip.operator_id)
+    from podpay.billing.bill import contract_for
+
+    contract = contract_for(session, trip)
+    facts = bill_facts(session, bill, trip, shipper, contract)
+    ev = repo.evidence_map(session, trip.id)
+    base_attach = [ev[r] for r in ("pod_image", "lr_image") if r in ev]
+    allowed_ids = evidence_ids_for_trip(session, trip.id)
+    decl = declaration_evidence(session, operator.id, shipper.id, tax_year(bill.bill_date))
+    if decl:
+        allowed_ids.add(decl)
+
+    if not unusual(session, shipper) and feedback is None:
+        return create_draft(session, k, gateway, audience="shipper", to=shipper.contact_phone, language="en",
+                            template=FIXED_NOTE, facts=facts, loop="bill", attachments=base_attach, trip_id=trip.id)
+
+    def judge(sub: dict) -> list[str]:
+        problems = draft_check.check(sub.get("cover_note_template", ""), facts, k)
+        bad = [a for a in sub.get("attachments", []) if a not in allowed_ids]
+        if bad:
+            problems.append(f"attachments {bad} are not evidence of this trip")
+        return problems
+
+    mock_attach = base_attach + [ev[r] for r in ("gate_pass_image",) if r in ev] + ([decl] if decl else [])
+    spec = AgentSpec(
+        loop="packet", subject=f"bill:{bill.id}", system=prompts.system("packet.md", operator.name), task=(
+            f"Bill {bill.bill_no} for trip {trip.code} to {shipper.name}. Fact keys: {sorted(facts)}."
+            + (f" Owner feedback: {feedback}" if feedback else "")),
+        tools=trip_tools(session, trip),
+        submit=Tool("submit_bill_packet", "Submit the attachments and cover note (goes to the owner).", BILL_PACKET, judge),
+        mock_plan=[("get_evidence", {}), ("get_check_results", {})],
+        mock_policy=lambda _: {"attachments": mock_attach, "hold_bill": False, "hold_reason": "",
+                               "cover_note_template": FIXED_NOTE, "language": "en"},
+    )
+    pii = PiiMap()
+    result = run(session, spec, k, pii)
+    if result.submission is None:
+        repo.open_review(session, f"bill:{bill.id}", "agent_failed", f"packet agent: {result.stopped}", trip.id)
+        return None
+    if result.submission.get("hold_bill"):
+        bill.status, bill.hold_reason = "held", result.submission.get("hold_reason")
+        repo.open_review(session, f"bill:{bill.id}", "bill_held", bill.hold_reason or "", trip.id)
+        return None
+    return create_draft(session, k, gateway, audience="shipper", to=shipper.contact_phone,
+                        language=result.submission.get("language", "en"), template=result.submission["cover_note_template"],
+                        facts=facts, loop="bill", attachments=result.submission.get("attachments", []), trip_id=trip.id,
+                        agent_run_id=result.run_id, pii_reverse=pii.reverse)

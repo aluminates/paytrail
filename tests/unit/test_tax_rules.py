@@ -1,0 +1,69 @@
+from datetime import date, datetime
+
+from podpay.billing.gst_tree import decide
+from podpay.domain.enums import TaxMode
+from podpay.verify import msmed, tds
+from podpay.verify.eway import expiry, valid_days
+
+PAN = "AHKPR4821L"
+
+
+def test_tax_year_and_regime(k):
+    assert tds.tax_year(date(2026, 3, 31)) == "2025-26"
+    assert tds.tax_year(date(2026, 4, 1)) == "2026-27"
+    assert tds.regime(date(2026, 4, 1), k) == "ita2025"
+    assert tds.regime(date(2026, 3, 31), k) == "ita1961"
+    assert tds.section_for(date(2026, 3, 31), k) == "194C(1)"
+
+
+def test_rates_and_threshold(k):
+    assert tds.expected_rate(PAN, k) == 0.01
+    assert tds.expected_rate("AABCM4821K", k) == 0.02
+    assert tds.expected_rate(None, k) == 0.20
+    assert not tds.threshold_crossed([2_500_000, 2_900_000], k)  # Rs 25k + 29k: below both limits
+    assert tds.threshold_crossed([3_100_000], k)  # single payment above Rs 30,000
+    assert tds.threshold_crossed([2_900_000] * 4, k)  # aggregate above Rs 1,00,000
+
+
+def test_transporter_declaration(k):
+    decl = {"tax_year": "2026-27", "signed_date": date(2026, 4, 2), "sent_date": date(2026, 4, 3), "pan": PAN}
+    ok, problems = tds.declaration_valid(decl, date(2026, 11, 1), date(2026, 4, 8), PAN, 4, k)
+    assert ok, problems
+    late = {**decl, "sent_date": date(2026, 11, 20)}
+    assert not tds.declaration_valid(late, date(2026, 12, 1), date(2026, 4, 8), PAN, 4, k)[0]
+    assert not tds.declaration_valid(decl, date(2026, 11, 1), date(2026, 4, 8), PAN, 11, k)[0]  # peak > 10 carriages
+    assert not tds.declaration_valid({**decl, "tax_year": "2025-26"}, date(2026, 11, 1), date(2026, 4, 8), PAN, 4, k)[0]
+
+
+def test_gst_decision_tree(k):
+    common = dict(recipient_entity="body_corporate", recipient_gstin="29AABCM4821K1ZU", goods="FMCG goods",
+                  freight=3_800_000, bill_date=date(2026, 11, 1), k=k)
+    assert decide(issues_lr=False, forward_charge_option=None, **common).mode == TaxMode.EXEMPT
+    rcm = decide(issues_lr=True, forward_charge_option=None, **common)
+    assert rcm.mode == TaxMode.RCM5 and rcm.rate == 0.0 and "reverse charge" in rcm.note
+    fcm = decide(issues_lr=True, forward_charge_option="FCM18", **common)
+    assert fcm.mode == TaxMode.FCM18 and fcm.rate == 0.18
+    old = decide(issues_lr=True, forward_charge_option="FCM18", **{**common, "bill_date": date(2025, 9, 1)})
+    assert old.rate == 0.12  # before 22 Sep 2025
+    assert decide(issues_lr=True, forward_charge_option=None, **{**common, "goods": "food grain"}).mode == TaxMode.EXEMPT
+    assert decide(issues_lr=True, forward_charge_option=None, **{**common, "freight": 70_000}).mode == TaxMode.EXEMPT
+
+
+def test_msmed_due_date_and_interest(k):
+    accepted = date(2026, 10, 1)
+    assert msmed.due_date(accepted, 60, True, k) == date(2026, 11, 15)  # capped at 45 days
+    assert msmed.due_date(accepted, 30, True, k) == date(2026, 10, 31)
+    assert msmed.due_date(accepted, None, False, k) == date(2026, 10, 16)  # no agreement: 15 days
+    assert msmed.bank_rate_on(date(2026, 12, 5), k) == 0.0625
+    value, rate = msmed.interest(10_000_000, date(2026, 12, 5), date(2027, 1, 5), k)
+    assert rate == 0.1875 and 150_000 < value < 165_000  # ~1.6% for a month on Rs 1 lakh
+    assert msmed.interest(10_000_000, date(2026, 12, 5), date(2026, 12, 1), k)[0] == 0
+    assert not msmed.eligible("medium", date(2023, 1, 1), accepted, k)[0]
+    assert not msmed.eligible("micro", date(2026, 11, 1), accepted, k)[0]  # registered after supply
+
+
+def test_eway_validity(k):
+    assert valid_days(410, k) == 3
+    assert valid_days(150, k) == 1
+    exp = expiry(datetime(2026, 11, 1, 9, 0), 410, k)
+    assert (exp.day, exp.hour, exp.minute) == (4, 23, 59)

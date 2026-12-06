@@ -1,0 +1,233 @@
+# Source registry. type: primary | secondary | background
+# accessed: date the research run read it.
+sources:
+  ita2025_s393_taxmann:
+    title: "Section 393, Income-tax Act 2025: TDS (Taxmann)"
+    url: https://www.taxmann.com/post/blog/section-393-income-tax-act-2025-tds
+    type: secondary
+    accessed: 2026-12-04
+  ita2025_s393_tdsman:
+    title: "TDS on payments to contractors, s.393(1) / old 194C (TDSMAN)"
+    url: https://blog.tdsman.com/2026/06/tds-on-payments-to-contractors-section-3931-section-194c/
+    type: secondary
+    accessed: 2026-12-04
+  ita2025_paycodes_terra:
+    title: "TDS payment codes 1023/1024, s.393 Sl.6(i) (Terra Insight)"
+    url: https://www.terra-insight.com/insights/tds-payment-code-1023-1024-section-393-sl-6-i-contractor/
+    type: secondary
+    accessed: 2026-12-04
+  ita2025_transporter_decl_caclub:
+    title: "TDS on transporters: declaration format under s.393(4) (CAclubindia)"
+    url: https://www.caclubindia.com/articles/tds-on-transporters-declaration-format-under-section-3934-for-ay-202627-55097.asp
+    type: secondary
+    accessed: 2026-12-04
+  ita2025_freight_terra:
+    title: "Do you deduct TDS on freight bills; when does a PAN declaration help (Terra Insight)"
+    url: https://www.terra-insight.com/insights/do-you-deduct-tds-on-freight-and-courier-bills-and-when-does-a-pan-declaration-help/
+    type: secondary
+    accessed: 2026-12-04
+  itr2026_form131:
+    title: "Form 131 (old 16A), Income-tax Rules 2026 (TaxHeal / SmartGST)"
+    url: https://www.taxheal.com/form-131-income-tax-rules-2026-pdf-download-and-key-points.html
+    type: secondary
+    accessed: 2026-12-04
+  itr2026_tds_changes_taxguru:
+    title: "TDS/TCS changes from 1 April 2026 (TaxGuru)"
+    url: https://taxguru.in/income-tax/tds-tcs-1st-april-2026.html
+    type: secondary
+    accessed: 2026-12-04
+  cbdt_circular_23_2017:
+    title: "CBDT Circular 23/2017: no TDS on GST component shown separately"
+    url: https://incometaxindia.gov.in/communications/circular/circular23_2017.pdf
+    type: background   # URL pattern assumed; confirm
+    accessed: 2026-12-04
+  ita2025_s58_presumptive:
+    title: "Presumptive taxation s.58-61, Income-tax Act 2025"
+    url: https://caalokkumar.com/my-writing/presumptive-taxation-section-58-61-income-tax-act-2025/
+    type: secondary
+    accessed: 2026-12-04
+  rs_uq242_2026:
+    title: "Rajya Sabha Unstarred Q.242 (21 Jul 2026): 43B(h) corresponds to s.37(2)(g)"
+    url: https://taxupdate.in/income-tax/893/section-43bh-msme-payment-disallowance-tax-audit-2026-section-37-income-tax-act-2025/
+    type: secondary
+    accessed: 2026-12-04
+  msmed_act_2006:
+    title: "Micro, Small and Medium Enterprises Development Act, 2006"
+    url: https://www.indiacode.nic.in/handle/123456789/2013
+    type: primary
+    accessed: 2026-12-04
+  so_1364e_2025:
+    title: "S.O. 1364(E), 21 Mar 2025: revised MSME thresholds from 1 Apr 2025"
+    url: https://www.legalmantra.net/blog-detail/revised-msme-definition-from-1-april-2025-and-compliances
+    type: secondary
+    accessed: 2026-12-04
+  msmed_amend_2026:
+    title: "MSMED (Amendment) Act 2026 (Act 16 of 2026): key changes"
+    url: https://www.incorpx.io/blog/msmed-amendment-act-2026-key-changes
+    type: secondary
+    accessed: 2026-12-04
+  silpi_industries_2021:
+    title: "Silpi Industries v. Kerala SRTC (SC, 2021): registration must exist at time of supply"
+    url: https://indiankanoon.org/search/?formInput=silpi%20industries
+    type: background
+    accessed: 2026-12-04
+  rbi_bank_rate_legacy:
+    title: "RBI Bank Rate (MPC resolution 4 Dec 2026)"
+    url: https://www.rbi.org.in/
+    type: background   # from a search snippet; confirm on rbi.org.in
+    accessed: 2026-12-04
+  notif_12_2017_ctr:
+    title: "Notification 12/2017-Central Tax (Rate): exemptions incl. Entries 18, 21, 22; GTA definition 2(ze)"
+    url: https://cbic-gst.gov.in/
+    type: secondary
+    accessed: 2026-12-04
+  notif_13_2017_ctr:
+    title: "Notification 13/2017-Central Tax (Rate): RCM on GTA, Sl.1"
+    url: https://cbic-gst.gov.in/
+    type: secondary
+    accessed: 2026-12-04
+  notif_15_2025_ctr:
+    title: "Notification 15/2025-CT(R): GTA with-ITC option 18% from 22 Sep 2025"
+    url: https://gsthisab.in/gta-gst-rate/
+    type: secondary
+    accessed: 2026-12-04
+  notif_06_2023_ctr:
+    title: "Notification 06/2023-CT(R): Annexure V window 1 Jan to 31 Mar"
+    url: https://logitax.in/resources/functionalities_for_gta_are_live_on_gst_portal_from_01st_january_2024
+    type: secondary
+    accessed: 2026-12-04
+  circ_234_28_2024:
+    title: "CBIC Circular 234/28/2024-GST, para 6.3: GTA ancillary services are composite supply"
+    url: https://gstlearn.com/2024/10/11/cgst-cir-234-28-2024-clarifications-regarding-applicability-of-gst-on-certain-services/
+    type: secondary
+    accessed: 2026-12-04
+  cgst_rules:
+    title: "CGST Rules 2017: Rule 10 (GSTIN), Rule 46 (invoice), Rule 138 (e-way bill)"
+    url: https://cbic-gst.gov.in/
+    type: secondary
+    accessed: 2026-12-04
+  gstin_checksum_dev:
+    title: "Validating a GSTIN: format and checksum"
+    url: https://dev.to/wasim_iqbal_af6af7afc93dd/how-to-validate-a-gstin-in-code-format-checksum-then-a-live-lookup-3j33
+    type: secondary
+    accessed: 2026-12-04
+  carriage_by_road_2007:
+    title: "The Carriage by Road Act, 2007 (bare act, PRS)"
+    url: https://prsindia.org/files/bills_acts/acts_parliament/2007/the-carriage-by-road-act-2007.pdf
+    type: primary
+    accessed: 2026-12-04
+  amrit_transport_2025:
+    title: "Amrit Transport Co. v Oriental Insurance, 2025 LiveLaw (Raj) 3: claim bill is not a s.16 notice"
+    url: https://indiankanoon.org/doc/116609761/
+    type: secondary
+    accessed: 2026-12-04
+  contract_act_s73:
+    title: "Indian Contract Act 1872, s.73: compensation for breach"
+    url: https://www.indiacode.nic.in/
+    type: background
+    accessed: 2026-12-04
+  pan_structure:
+    title: "PAN structure: 4th character = holder type"
+    url: https://www.lookuptax.com/docs/tax-identification-number/india-tax-id-guide
+    type: secondary
+    accessed: 2026-12-04
+  rbi_mpc_2026_12_04:
+    title: "RBI MPC resolution, 4 Dec 2026: repo 6.00%, MSF and Bank Rate 6.25%"
+    url: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=64117
+    type: primary
+    accessed: 2026-12-05
+  ita2025_s516_rounding:
+    title: "s.516 Income-tax Act 2025: rounding to nearest Rs 10 (Finexo)"
+    url: https://finexo.in/blog/income-tax-act-2025/rounding-off-of-income-and-tax-income-tax-act-2025
+    type: secondary
+    accessed: 2026-12-05
+  ita2025_s393_4_ppsingh:
+    title: "No deduction of TDS, s.393 w.e.f. 1 Apr 2026: text of Table Sl.8 (P P Singh)"
+    url: https://www.ppsingh.org/no-deduction-of-tds-section-393-w-e-f-01-04-2026/
+    type: secondary
+    accessed: 2026-12-05
+  transporter_decl_taxguru_2026:
+    title: "TDS on transport payments: declaration format under Income-tax Act 2025 (TaxGuru)"
+    url: https://taxguru.in/income-tax/tds-transport-payments-declaration-format-income-tax-act-2025.html
+    type: secondary
+    accessed: 2026-12-05
+  tds_on_gst_terra:
+    title: "TDS on GST component (Terra Insight)"
+    url: https://www.terra-insight.com/insights/tds-on-gst-component-india/
+    type: secondary
+    accessed: 2026-12-05
+  gstn_ewb_advisory_2024_12_17:
+    title: "GSTN advisory 17 Dec 2024: EWB only for documents within 180 days; extension cap 360 days (from 1 Jan 2025)"
+    url: https://www.gst.gov.in/newsandupdates/read/561
+    type: primary
+    accessed: 2026-12-05
+  notif_5_2017_ct:
+    title: "Notification 5/2017-CT: registration exemption for persons making only RCM supplies (TruckGuru summary)"
+    url: https://truckguru.co.in/blog/gst-on-transport-services/
+    type: secondary
+    accessed: 2026-12-05
+  detention_gst_forum:
+    title: "GST rate on detention charges by GTA (CAclubindia forum; departmental view 18%)"
+    url: https://www.caclubindia.com/forum/gst-rate-on-detention-charges-by-goods-transport-agency-583748.asp
+    type: secondary
+    accessed: 2026-12-05
+  essemm_darcl_2023:
+    title: "Essemm Logistics v. Darcl Logistics Ltd., (2023) 9 SCC 753 (SC, 1 May 2023)"
+    url: https://thelawtree.akmllp.com/apex-rulings/essemm-logistics-vs-darcl-logistics-ltd-anr/
+    type: secondary
+    accessed: 2026-12-05
+  msme_odr_portal:
+    title: "MSME ODR portal: all new delayed-payment references from 15 Oct 2025"
+    url: https://www.riffit.in/blog/msme-samadhaan-odr-freelancers
+    type: secondary
+    accessed: 2026-12-05
+  msme_annual_report_2025_26:
+    title: "Ministry of MSME Annual Report 2025-26"
+    url: https://www.msme.gov.in/static/uploads/2026/05/1bfda06b460e72543530b40817573495.pdf
+    type: primary
+    accessed: 2026-12-05
+  msmed_amend_2026_taxguru:
+    title: "MSME 45-day rule and Amendment Act 2026 commencement (TaxGuru)"
+    url: https://taxguru.in/finance/business/msme-45-day-payment-rule-suppliers-guide-recovering-overdue-dues.html
+    type: secondary
+    accessed: 2026-12-05
+  redseer_trucking:
+    title: "Unlocking growth in India's fragmented trucking sector (Redseer)"
+    url: https://redseer.com/articles/unlocking-growth-in-indias-fragmented-trucking-sector/
+    type: secondary
+    accessed: 2026-12-05
+  logistics_insider_detention:
+    title: "Solving India's truck detention crisis (Logistics Insider)"
+    url: https://www.logisticsinsider.in/from-idle-fleets-to-streamlined-operations-solving-indias-truck-detention-crisis/
+    type: secondary
+    accessed: 2026-12-05
+  fr8_detention:
+    title: "Why halting/detention charges should be higher (Fr8)"
+    url: https://www.fr8.in/blog/why-should-halting-or-detention-charges-be-higher/
+    type: secondary
+    accessed: 2026-12-05
+  truckbill_cement:
+    title: "Cement transport software: transit-loss tolerance 0.2-0.3% (TruckBill)"
+    url: https://www.truckbill.in/cement-transport-software.html
+    type: secondary
+    accessed: 2026-12-05
+  fleetx_erp:
+    title: "Fleetx transporter ERP and operation agent"
+    url: https://www.fleetx.ai/transporter-erp
+    type: secondary
+    accessed: 2026-12-05
+  highradius_deductions:
+    title: "Agentic AI in deductions management (HighRadius)"
+    url: https://www.highradius.com/resources/Blog/what-is-agentic-ai-in-deductions-management-and-how-does-it-work/
+    type: secondary
+    accessed: 2026-12-05
+  augment_series_b:
+    title: "Augment raises $100M (FreightWaves, 1 Dec 2026)"
+    url: https://www.freightwaves.com/news/augment-raises-100-million-to-expand-ai-agents-across-freight-and-distribution
+    type: secondary
+    accessed: 2026-12-05
+  treds_2026:
+    title: "TReDS, GeM and RBI Master Direction 2026 (M1xchange)"
+    url: https://www.m1xchange.com/thought-xchange/two-rules-one-outcome-how-gem-treds-and-the-rbi-master-direction-2026-are-making-treds-easier-for-msmes/
+    type: secondary
+    accessed: 2026-12-05

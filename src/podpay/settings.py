@@ -1,0 +1,69 @@
+"""Typed settings from the environment (or .env). One place for every switch.
+
+Modes:
+  SIE_MODE=mock  -> read/ answers from ground-truth sidecars written by the data generator
+  SIE_MODE=live  -> real SIE (Serverless with SIE_API_KEY, or SIE_BASE_URL for Local/Cluster)
+  LLM_MODE=mock  -> a deterministic scripted agent (offline tests, CI)
+  LLM_MODE=live  -> Claude via the Anthropic API (ANTHROPIC_API_KEY)
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
+
+    # storage
+    database_url: str = f"sqlite:///{ROOT / 'podpay.db'}"
+    media_backend: str = "local"  # local | s3
+    media_dir: Path = ROOT / "runs" / "media"
+    s3_endpoint_url: str | None = None
+    s3_access_key: str | None = None
+    s3_secret_key: str | None = None
+    s3_bucket: str = "podpay-media"
+
+    # models
+    sie_mode: str = "mock"  # mock | live
+    sie_api_key: str | None = None
+    sie_base_url: str | None = None
+    sie_timeout_s: float = 600.0  # Serverless cold starts can take minutes
+    sie_cache_dir: Path = ROOT / "runs" / ".sie_cache"
+    llm_mode: str = "mock"  # mock | live
+    anthropic_api_key: str | None = None
+
+    # paths
+    knowledge_dir: Path = ROOT / "knowledge"
+    data_dir: Path = ROOT / "data"
+    runs_dir: Path = ROOT / "runs"
+
+    # behaviour
+    inline_jobs: bool = True  # run jobs synchronously (demo/tests); False -> worker process
+    whatsapp_provider: str = "mock"  # mock | cloud
+    whatsapp_token: str | None = None
+    whatsapp_phone_number_id: str | None = None
+    whatsapp_app_secret: str | None = None
+    whatsapp_verify_token: str = "podpay-verify"
+    whatsapp_api_version: str = "v21.0"
+    owner_phone: str = "+910000000001"
+    auto_approve: bool = False  # never True outside eval; the owner approves every message
+
+    # costs (optional; the run report shows rupees only where a price is set)
+    usd_inr: float = 85.0
+    claude_input_usd_per_mtok: float | None = None
+    claude_output_usd_per_mtok: float | None = None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+def reset_settings_cache() -> None:
+    get_settings.cache_clear()

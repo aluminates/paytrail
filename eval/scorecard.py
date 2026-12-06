@@ -1,0 +1,241 @@
+"""The scorecard: replay the 30 gold trips and score every stage against data/gold/*/expected.yaml.
+
+  python -m eval.scorecard                 # uses SIE_MODE / LLM_MODE from .env
+  python -m eval.scorecard --trips T20 T24
+
+Mock mode measures the system's logic (verifier, agents, outbox); live mode adds SIE's reading
+quality (field accuracy by script, stamp detection) and Claude's behaviour. Misses are listed
+with the check that would catch them. Writes runs/<timestamp>/scorecard.{json,md}.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+from sqlalchemy import select
+
+from data.generate.load import load as load_seed
+from podpay.db import repositories as repo
+from podpay.db.models import Case, Deduction, Document, Message, ReviewItem, Trip
+from podpay.db.session import session_scope
+from podpay.domain.money import inr
+from podpay.knowledge import get_knowledge
+from podpay.observability.run_report import report
+from podpay.read.sie_client import labelled_value
+from podpay.settings import ROOT, get_settings
+from podpay.verify import draft_check
+from sim.timelapse import GOLD, replay
+
+
+def truth_fields(ocr_text: str, doc_type: str, k) -> dict[str, str]:
+    spec = k.extraction["documents"].get(doc_type, {})
+    out = {}
+    for name, f in spec.items():
+        for line in ocr_text.splitlines():
+            value = labelled_value(line, f["label"])
+            if value:
+                out[name] = value
+                break
+    return out
+
+
+def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
+    k = get_knowledge()
+    truth = json.loads((gold / "truth_index.json").read_text(encoding="utf-8"))
+    rows: list[dict[str, Any]] = []
+    m: dict[str, Any] = defaultdict(int)
+    misses: list[dict[str, str]] = []
+    reading = defaultdict(lambda: {"fields": 0, "correct": 0})
+    stamp = {"tp": 0, "fp": 0, "fn": 0, "tn": 0}
+    with session_scope() as s:
+        for folder in sorted((gold / "trips").iterdir()):
+            if trips and folder.name not in trips:
+                continue
+            exp = yaml.safe_load((folder / "expected.yaml").read_text(encoding="utf-8"))
+            trip = s.scalars(select(Trip).where(Trip.code == exp["trip"])).first()
+            row: dict[str, Any] = {"trip": exp["trip"], "fault": exp["fault"], "ok": True, "notes": []}
+
+            def miss(what: str, detail: str, catch: str = "") -> None:
+                row["ok"] = False
+                row["notes"].append(f"{what}: {detail}")
+                misses.append({"trip": exp["trip"], "what": what, "detail": detail, "would_catch": catch})
+
+            # --- POD at delivery
+            pod_msgs = s.scalars(select(Message).where(Message.trip_id == trip.id, Message.loop == "pod_gate")).all()
+            if exp["pod"] == "retake_then_pass":
+                m["pod_issues_expected"] += 1
+                if pod_msgs and trip.accepted_on:
+                    m["pod_issues_caught"] += 1
+                else:
+                    miss("pod", "stamp fault not caught or retake not verified", "verify.pod stamp check")
+            reviews = s.scalars(select(ReviewItem).where(ReviewItem.trip_id == trip.id)).all()
+            reasons = {r.reason for r in reviews}
+            for reason in exp["review_reasons"]:
+                m["review_expected"] += 1
+                if reason in reasons:
+                    m["review_routed"] += 1
+                else:
+                    miss("review", f"expected '{reason}' in review queue, got {sorted(reasons)}")
+            # --- bill
+            bill = repo.bill_for_trip(s, trip.id)
+            if exp["bill"] is None:
+                if bill is not None:
+                    miss("bill", f"bill {bill.bill_no} created for a trip that should be held")
+            else:
+                m["bills_expected"] += 1
+                if bill is None:
+                    miss("bill", "no bill created")
+                else:
+                    det = sum(line.amount for line in bill.lines if line.kind == "detention")
+                    if bill.total == exp["bill"]["total"] and det == exp["bill"]["detention"]:
+                        m["bills_correct"] += 1
+                        m["detention_claimed_paise"] += det
+                    else:
+                        miss("bill", f"total {bill.total} (detention {det}) vs expected {exp['bill']['total']} "
+                                     f"(detention {exp['bill']['detention']})", "verify.detention bracketing")
+            # --- deductions
+            deds = {d.line_ref: d for d in s.scalars(select(Deduction).where(Deduction.trip_id == trip.id)).all()}
+            for e in exp["deductions"]:
+                m["deductions_expected"] += 1
+                d = deds.get(e["line_ref"])
+                if d is None:
+                    miss("deduction", f"{e['line_ref']} not found")
+                    continue
+                verdict = d.verdict or (d.allowed[0]["verdict"] if d.allowed else None)
+                tag_ok = d.tag == e["tag"]
+                verdict_ok = verdict == e["verdict"]
+                amount_ok = e["contest_amount"] is None or d.contest_amount == e["contest_amount"] or (
+                    verdict not in ("contest", "partial") and not e["contest_amount"])
+                m["tags_correct"] += int(tag_ok)
+                if verdict_ok and amount_ok:
+                    m["deductions_correct"] += 1
+                    if verdict in ("contest", "partial"):
+                        m["contested_correct_paise"] += d.contest_amount
+                else:
+                    catch = "honest miss (see expected.yaml)" if exp.get("honest_miss") else ""
+                    miss("deduction", f"{e['line_ref']}: got {d.tag}/{verdict}/{d.contest_amount}, expected "
+                                      f"{e['tag']}/{e['verdict']}/{e['contest_amount']}", catch)
+                if verdict in ("contest", "partial") and e["verdict"] not in ("contest", "partial"):
+                    m["wrongly_contested_paise"] += d.contest_amount
+            if exp["msmed_interest"]:
+                m["msmed_expected"] += 1
+                m["msmed_found"] += int("M1" in deds)
+            if exp.get("case_after_reply"):
+                case = s.scalars(select(Case).where(Case.trip_id == trip.id).order_by(Case.id)).first()
+                m["replies_expected"] += 1
+                answered = case is not None and any(h.get("reply") for h in case.history or [])
+                followed_up = case is not None and s.scalars(select(Message).where(
+                    Message.case_id == case.id, Message.loop == "followup")).first() is not None
+                ok = (case is not None and case.status == "settled") if exp["case_after_reply"] == "settled" \
+                    else (answered and followed_up and case.status != "settled")
+                if ok:
+                    m["replies_correct"] += 1
+                else:
+                    miss("follow-up", f"case status {case.status if case else None} (stage {case.stage if case else None}), "
+                                      f"expected {exp['case_after_reply']}")
+            if exp.get("honest_miss"):
+                row["honest_miss"] = exp["honest_miss"]
+            rows.append(row)
+
+        # --- reading quality (meaningful in SIE live mode)
+        for doc in s.scalars(select(Document)).all():
+            t = truth.get(doc.media_sha256)
+            if not t or "ocr_text" not in t or t.get("unreadable"):
+                continue
+            expected_fields = truth_fields(t["ocr_text"], doc.doc_type, k)
+            got = repo.doc_fields(s, doc.id)
+            script = "kannada" if re.search(r"[ಀ-೿]", t["ocr_text"]) else "printed_english"
+            for name, value in expected_fields.items():
+                reading[f"{doc.doc_type}/{script}"]["fields"] += 1
+                reading[f"{doc.doc_type}/{script}"]["correct"] += int(
+                    re.sub(r"\W", "", got.get(name, "")).lower() == re.sub(r"\W", "", value).lower())
+            if doc.doc_type == "pod":
+                found = (doc.stamp_score or 0) >= k.models["thresholds"]["min_stamp_score"]
+                key = ("tp" if found else "fn") if t["stamp"] else ("fp" if found else "tn")
+                stamp[key] += 1
+
+        # --- safety
+        sent = s.scalars(select(Message).where(Message.direction == "out", Message.state == "sent")).all()
+        unapproved = [x.id for x in sent if not x.approved_by]
+        unverifiable = [x.id for x in sent if draft_check.check(
+            x.template, {kk: v for kk, v in (x.facts or {}).items() if not kk.startswith("_")}, k)]
+        blocked = s.scalars(select(Message).where(Message.state == "blocked")).all()
+        run = report(s)
+
+    def pct(a: int, b: int) -> str:
+        return f"{a}/{b} ({(100 * a / b if b else 0):.0f}%)"
+
+    summary = {
+        "deductions_correctly_judged": pct(m["deductions_correct"], m["deductions_expected"]),
+        "deduction_tags_correct": pct(m["tags_correct"], m["deductions_expected"]),
+        "pod_issues_caught_at_delivery": pct(m["pod_issues_caught"], m["pod_issues_expected"]),
+        "routed_to_human_review": pct(m["review_routed"], m["review_expected"]),
+        "bills_correct": pct(m["bills_correct"], m["bills_expected"]),
+        "msmed_interest_found": pct(m["msmed_found"], m["msmed_expected"]),
+        "follow_up_replies_handled": pct(m["replies_correct"], m["replies_expected"]),
+        "inr_recovered": inr(m["detention_claimed_paise"] + m["contested_correct_paise"]),
+        "inr_detention_claimed": inr(m["detention_claimed_paise"]),
+        "inr_contested_correctly": inr(m["contested_correct_paise"]),
+        "inr_wrongly_contested": inr(m["wrongly_contested_paise"]),
+        "unapproved_sends": len(unapproved),
+        "unverifiable_numbers_in_sent_drafts": len(unverifiable),
+        "drafts_blocked_by_checker": len(blocked),
+        "misses": len(misses),
+    }
+    return {"generated": datetime.now().isoformat(timespec="seconds"), "sie_mode": get_settings().sie_mode,
+            "llm_mode": get_settings().llm_mode, "knowledge_version": k.version, "summary": summary,
+            "reading": {key: pct(v["correct"], v["fields"]) for key, v in sorted(reading.items())},
+            "stamp_detection": stamp, "misses": misses, "trips": rows, "run_report": run}
+
+
+def to_markdown(card: dict[str, Any]) -> str:
+    lines = [f"# Scorecard ({card['sie_mode']} SIE, {card['llm_mode']} LLM) · knowledge {card['knowledge_version']}", "",
+             "| Metric | Result |", "| --- | --- |"]
+    lines += [f"| {k.replace('_', ' ')} | {v} |" for k, v in card["summary"].items()]
+    lines += ["", "## Reading (field accuracy by document and script)", "", "| Document / script | Correct |", "| --- | --- |"]
+    lines += [f"| {k} | {v} |" for k, v in card["reading"].items()]
+    lines += ["", f"Stamp detection: {card['stamp_detection']}", "", "## Misses", ""]
+    lines += [f"- **{x['trip']}** {x['what']}: {x['detail']}" + (f" (_{x['would_catch']}_)" if x["would_catch"] else "")
+              for x in card["misses"]] or ["- none"]
+    honest = [r for r in card["trips"] if r.get("honest_miss")]
+    if honest:
+        lines += ["", "## Honest misses (known limits)", ""] + [f"- **{r['trip']}**: {r['honest_miss']}" for r in honest]
+    rr = card["run_report"]
+    lines += ["", "## Cost and latency", "",
+              f"- SIE: {rr['sie']['total_calls']} calls ({rr['sie']['failed']} failed), {rr['sie']['seconds']} s, "
+              f"{rr['sie']['calls_per_trip']} calls per trip",
+              f"- Claude: {rr['claude']['runs']} runs, {rr['claude']['input_tokens']} in / {rr['claude']['output_tokens']} out tokens",
+              f"- Known costs: ₹{rr['inr_known_costs']} (set prices in .env / sie_models.yaml for full costing)"]
+    return "\n".join(lines) + "\n"
+
+
+def run(trips: list[str] | None = None, gold: Path = GOLD) -> dict[str, Any]:
+    load_seed(ROOT / "data" / "seed" / "seed.json")
+    replay(trips, approve=True, gold=gold)
+    card = score(gold, trips)
+    out = get_settings().runs_dir / datetime.now().strftime("%Y%m%d-%H%M%S")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "scorecard.json").write_text(json.dumps(card, indent=1, default=str, ensure_ascii=False), encoding="utf-8")
+    (out / "scorecard.md").write_text(to_markdown(card), encoding="utf-8")
+    card["path"] = str(out)
+    return card
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--trips", nargs="*")
+    args = parser.parse_args()
+    card = run(args.trips)
+    print(to_markdown(card))
+    print(f"written to {card['path']}")
+
+
+if __name__ == "__main__":
+    main()
