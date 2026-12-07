@@ -79,6 +79,8 @@ def _eval(k: Knowledge, tag: str, checks: list[Check], allowed: list[A], ctx: De
     for verdict in allowed:
         if verdict.amount and verdict.verdict in (Verdict.CONTEST, Verdict.PARTIAL, Verdict.FOLLOW_UP):
             base.setdefault("contest_amount", fact(verdict.amount, "money"))
+    if k.tag(tag).get("family") == "tds":  # a TDS reply names Form 140 / 131: give the model the names as facts
+        base.update(_form_names(k))
     base.update(facts)
     return TagEvaluation(tag=tag, checks=checks, allowed=allowed, facts=base,
                          legal_basis=list(k.tag(tag).get("legal_basis", [])))

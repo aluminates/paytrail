@@ -111,3 +111,21 @@ def test_remittance_pdf_with_a_text_layer_is_read_without_ocr(k):
     assert result.method == "pdf_text" and result.doc_type == "remittance"
     parsed = parse_remittance(result.text)
     assert parsed.lr_no == "4528" and parsed.net == 1_850_000 and not parsed.problems
+
+
+def test_payer_shorthand_is_expanded_before_decide_reads_it(k):
+    """Live Decide scores 'TDS @2% u/s 393' below the threshold; the expanded words clear it."""
+    from podpay.deductions.classify import tag_line
+
+    seen = []
+
+    class Gateway:
+        def __init__(self):
+            self.k = k
+
+        def decide(self, text, question, criteria, keywords):
+            seen.append(text)
+            return {name: (0.9 if name == "tds" else 0.01) for name in criteria}
+
+    assert tag_line(Gateway(), "TDS @2% u/s 393")[1] == "tds"
+    assert seen == ["TDS (tax deducted at source) at 2% under section 393"]

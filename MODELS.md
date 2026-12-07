@@ -6,7 +6,7 @@ Check each model card for its licence before production use.
 
 | Role | Model | Why | Swap candidates | Known limits |
 | --- | --- | --- | --- | --- |
-| OCR | `PaddlePaddle/PaddleOCR-VL-1.5` | 111 languages incl. Devanagari; handwriting in training | `lightonai/LightOnOCR-3-4B` (automatic fallback), `zai-org/GLM-OCR` | No Kannada listed: test with `make smoke-sie` |
+| OCR | `lightonai/LightOnOCR-3-4B` | Printed English/Hindi; 34/34 fields on T20 live (7 Dec) | `zai-org/GLM-OCR` (automatic fallback), `PaddlePaddle/PaddleOCR-VL-1.5` (not in the Serverless catalog since 7 Dec; SIE Local only) | Kannada rendered text came back in the wrong script (smoke, 7 Dec): Kannada OCR is an honest miss |
 | Speech | `openai/whisper-large-v3-turbo` | Hindi and Kannada; `language` option per driver | — | Parakeet is European-only; noisy highway audio untested |
 | Translate | `google/madlad400-3b-mt` | 400+ languages; English gloss of every draft; inbound to English | — | 512 tokens in / out |
 | Extract | `fastino/gliner2-large-v1` | Fields per document type with label check in Python | `fastino/gliner2.5-multi-v1` for Hindi/Kannada text | ~512 tokens per window |

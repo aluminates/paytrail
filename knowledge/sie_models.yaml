@@ -5,9 +5,9 @@
 serverless_base_url: https://api.superlinked.com
 
 models:
-  ocr:            PaddlePaddle/PaddleOCR-VL-1.5     # 111 langs incl. Devanagari, handwriting in training; NO Kannada listed
-  ocr_fallback:   lightonai/LightOnOCR-3-4B          # cookbook default; printed English/Hindi
-  ocr_alt:        zai-org/GLM-OCR                    # Indic coverage unverified
+  ocr:            lightonai/LightOnOCR-3-4B          # cookbook default; printed English/Hindi. Primary since 7 Dec: PaddleOCR-VL-1.5 left the Serverless catalog
+  ocr_fallback:   zai-org/GLM-OCR                    # Indic coverage unverified
+  ocr_alt:        PaddlePaddle/PaddleOCR-VL-1.5     # 111 langs incl. Devanagari; NO Kannada; not in the Serverless catalog (7 Dec), SIE Local only
   speech:         openai/whisper-large-v3-turbo      # Hindi + Kannada; NOT parakeet (25 European langs)
   translate:      google/madlad400-3b-mt             # generate(); prefix <2en>/<2hi>/<2kn>; 512 in / 512 out
   extract:        fastino/gliner2-large-v1           # English fields; ~512 tokens per item
