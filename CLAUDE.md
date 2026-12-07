@@ -216,6 +216,10 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
   - G-P6: **closed** (Form 168 upload → reconciliation → TDS_NOT_IN_168 follow-up).
 - G-B19 (new): place of supply and the CGST+SGST / IGST split were entered from memory (`gst.gta.place_of_supply`, status background).
 - Live Claude through Azure AI Foundry is wired (`LLM_PROVIDER=foundry`) but has not been called with real credentials yet.
+- An OpenAI model on Azure (`LLM_PROVIDER=azure_openai`, gpt-6-luna) is wired and tested with a fake client only.
+  The prompts were written for Claude; expect prompt tuning on the first live run.
+- Live SIE from this laptop failed with `CERTIFICATE_VERIFY_FAILED: self-signed certificate in certificate chain`
+  (HTTPS interception by a proxy/antivirus); fix the trust store before `make smoke-sie`.
 - Known behaviour to decide on: an overdue-bill case keeps its follow-up timer after the payment arrives (T07 gets a polite nudge and a statement before it is paid; nothing closes the case when it is paid).
 - Legal gaps: the Gazette wording of the ITA 2025 sections; no prescribed declaration form; GST on detention unresolved; s.16 interest rate basis (appointed day vs running); the MSMED amendment commencement date.
 
@@ -242,6 +246,18 @@ ANTHROPIC_FOUNDRY_API_KEY=<key>           # empty -> Entra ID via DefaultAzureCr
 CLAUDE_DEPLOYMENT=<deployment name>       # overrides knowledge/agents.yaml model
 ```
 `make smoke-llm` prints the provider, resource and deployment, then makes one tool call.
+
+**An OpenAI model on Azure** (`agents/llm.py` `AzureOpenAILLM`, Chat Completions function calling,
+translated to and from our Anthropic-shaped messages so `runtime.py` is unchanged apart from `make_llm()`):
+```
+LLM_MODE=live
+LLM_PROVIDER=azure_openai
+AZURE_OPENAI_BASE_URL=https://<resource>.openai.azure.com/openai/v1/   # or .services.ai.azure.com; must end in /openai/v1/
+AZURE_OPENAI_API_KEY=<key>                                             # empty -> Entra ID (scope https://ai.azure.com/.default)
+AZURE_OPENAI_DEPLOYMENT=gpt-6-luna                                     # sent as `model`
+```
+`make smoke-llm ARGS=--check` validates offline; `make live-one-azure` runs T20 (SIE mocked).
+`make scorecard` / `make scorecard-fcm` always run in mock mode; live runs use the `live-*` targets.
 
 ## 11. Conventions to keep
 

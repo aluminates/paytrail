@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from podpay.agents.llm import AnthropicLLM, LLMResponse, MockLLM, live
+from podpay.agents.llm import LLMResponse, MockLLM, live, make_llm
 from podpay.db.models import AgentRun
 from podpay.knowledge import Knowledge
 from podpay.read.pii import PiiMap, mask_obj
@@ -53,7 +53,7 @@ class AgentResult:
 
 def _llm_for(spec: AgentSpec):
     if live():
-        return AnthropicLLM()
+        return make_llm()  # LLM_PROVIDER: anthropic | foundry | azure_openai
     return MockLLM(plan=list(spec.mock_plan), submit_tool=spec.submit.name, policy=spec.mock_policy or (lambda r: {}))
 
 

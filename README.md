@@ -25,7 +25,7 @@ cp .env.example .env          # defaults: SIE_MODE=mock, LLM_MODE=mock, SQLite
 make install                  # venv + dependencies
 make data                     # renders 38 gold trips (+ a Form 168 upload) and the 5-trip forward-charge set
 make test                     # 89 tests: knowledge, verifier, agents, outbox, API, both gold sets
-make scorecard                # replays all 38 trips through the webhook and scores them
+make scorecard                # replays all 38 trips through the webhook and scores them (always mock mode)
 make scorecard-fcm            # the forward-charge operator (Basava Logistics, 5 trips)
 ```
 
@@ -85,9 +85,21 @@ ANTHROPIC_FOUNDRY_RESOURCE=my-resource      # or ANTHROPIC_FOUNDRY_BASE_URL=http
 ANTHROPIC_FOUNDRY_API_KEY=...               # leave empty to use Entra ID: pip install -e ".[azure]" and `az login`
 CLAUDE_DEPLOYMENT=claude-sonnet-5-5         # the deployment name, if it differs from the model id
 ```
-```bash
-make smoke-llm          # prints provider, resource and deployment, then one tool call with tokens used
+Or an OpenAI model deployed in Azure AI Foundry / Azure OpenAI (Chat Completions with function calling;
+the agent loops, judges and draft checks are the same):
 ```
+LLM_PROVIDER=azure_openai
+AZURE_OPENAI_BASE_URL=https://my-resource.openai.azure.com/openai/v1/   # or https://my-resource.services.ai.azure.com/openai/v1/
+AZURE_OPENAI_API_KEY=...                                                # leave empty to use Entra ID (".[azure]" extra)
+AZURE_OPENAI_DEPLOYMENT=gpt-6-luna                                      # the deployment name
+```
+```bash
+make smoke-llm ARGS=--check   # validate the configuration only, no network
+make smoke-llm                # prints provider, resource and deployment, then one tool call with tokens used
+make live-one-azure           # trip T20 end to end with the OpenAI model (SIE mocked)
+```
+A 404 means the base URL doesn't end in `/openai/v1/` or the deployment name is wrong; a 401 means
+the key or Entra ID login is wrong.
 The model id and limits (`max_steps`, `max_revisions`) are in `knowledge/agents.yaml`. The
 default is `claude-sonnet-5-5`; `CLAUDE_DEPLOYMENT` overrides it. Errors log the Foundry
 `request-id` / `apim-request-id` headers for support tickets.
