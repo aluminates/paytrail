@@ -62,8 +62,12 @@ class LiveBackend:  # pragma: no cover - needs SIE credentials
         s = get_settings()
         if not s.sie_api_key and not s.sie_base_url:
             raise RuntimeError("SIE_MODE=live needs SIE_API_KEY (Serverless) or SIE_BASE_URL (Local/Cluster)")
+        from podpay import tls
+
         base_url = s.sie_base_url or get_knowledge().models.get("serverless_base_url")
-        self.client = SIEClient(api_key=s.sie_api_key or None, base_url=base_url, timeout_s=s.sie_timeout_s)
+        # TLS_TRUST=system|bundle: our own verifying client (the SDK needs the same base_url, redirects off)
+        self.client = SIEClient(api_key=s.sie_api_key or None, base_url=base_url, timeout_s=s.sie_timeout_s,
+                                http_client=tls.http_client(s, base_url=base_url, timeout=s.sie_timeout_s))
         self.wait = s.sie_timeout_s
 
     @staticmethod

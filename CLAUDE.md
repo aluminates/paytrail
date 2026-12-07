@@ -140,7 +140,8 @@ knowledge/          THE source of truth: rules/*.yaml (54 rules), playbooks/dedu
                     (Claude model, limits), context/*.md (legal_brief, glossary, domain, landscape), sources.yaml,
                     gaps.md, validate.py
 src/podpay/
-  settings.py       env switches: SIE_MODE, LLM_MODE, DATABASE_URL, INLINE_JOBS, WHATSAPP_PROVIDER ...
+  settings.py       env switches: SIE_MODE, LLM_MODE, DATABASE_URL, INLINE_JOBS, WHATSAPP_PROVIDER, TLS_TRUST ...
+  tls.py            which roots to trust for SIE/LLM HTTPS (certifi | system | bundle); never disables verification
   channel/          webhook.py (dedupe, media by sha256, link to trip), mock_whatsapp.py, whatsapp_cloud.py
   orchestrator/     jobs.py (Postgres SKIP LOCKED; inline mode defers nested jobs until commit), trip_state.py,
                     workflows.py (all fixed workflows), scheduler.py (follow-up dates, overdue bills), worker.py
@@ -226,8 +227,8 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 - **The live LLM is an OpenAI model on Azure** (`LLM_PROVIDER=azure_openai`, gpt-6-luna): `make smoke-llm ARGS=--check` passes
   offline, but it has been tested with a fake client only. The prompts were written for Claude; expect prompt tuning on the first live run.
 - Claude through Azure AI Foundry (`LLM_PROVIDER=foundry`) is wired and checked offline (`--check`, 401/403/404 hints) but not called.
-- Live SIE from this laptop failed with `CERTIFICATE_VERIFY_FAILED: self-signed certificate in certificate chain`
-  (HTTPS interception by a proxy/antivirus); fix the trust store before `make smoke-sie`.
+- HTTPS from this laptop is intercepted by the Netskope proxy (issuer `ca.amadeus.eu.goskope.com`) for both SIE and
+  Azure OpenAI: certifi fails, the macOS store passes. Use `TLS_TRUST=system` (`make check-tls` diagnoses; verification is never disabled).
 - A bill version (`<no>-v2`) keeps its number with a suffix so the series has no gap; a CA should confirm this suits GST invoice numbering.
 - Weighbridge slips are stored as evidence but no weighbridge timestamps are extracted into trip events yet.
 - Legal gaps: the Gazette wording of the ITA 2025 sections; no prescribed declaration form; GST on detention unresolved; s.16 interest rate basis (appointed day vs running); the MSMED amendment commencement date.
@@ -237,6 +238,7 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 ```bash
 cp .env.example .env && make install && make data && make test && make scorecard
 make dashboard-build && make api            # http://localhost:8000
+make check-tls                              # HTTPS intercepted? issuer seen + the TLS_TRUST fix
 make smoke-sie                              # needs SIE_API_KEY (or SIE_BASE_URL); cold starts can take minutes
 make smoke-llm                              # one tool call with LLM_PROVIDER from .env (ARGS=--check: offline)
 make live-one                               # T20 with the LLM live (provider from .env), SIE mocked
@@ -428,6 +430,7 @@ Basava: drivers +919845000201–202, shippers +919900000301–302, owner +910000
 - **Drafts blocked:** look at `message.problems` (Approvals → blocked) and `agent_run.log`. Usually a typed digit or an unknown fact key.
 - **Trip not linked to a message:** the driver isn't in the seed, or no active trip exists. Captions with "LR <no>" always link.
 - **Live runs score worse than mock:** that's expected. Read the scorecard's "Reading" table to see whether it's OCR, extraction or the logic.
+- **`CERTIFICATE_VERIFY_FAILED: self-signed certificate in certificate chain`:** a proxy/antivirus intercepts HTTPS. `make check-tls`, then `TLS_TRUST=system` (OS trust store) or `TLS_TRUST=bundle` + `TLS_CA_BUNDLE=<root.pem>`. Never disable verification.
 - **Windows:** use `.venv\Scripts\python` instead of `make`. Fonts fall back if DejaVu is missing.
 
 ### 14.8 Ready-made prompts for Claude Code

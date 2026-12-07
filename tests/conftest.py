@@ -67,3 +67,4 @@ def k():
 
 os.environ.setdefault("SIE_MODE", "mock")
 os.environ.setdefault("LLM_MODE", "mock")
+os.environ["TLS_TRUST"] = "certifi"  # tests never use the local trust store (no network)

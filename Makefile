@@ -1,7 +1,7 @@
 # POD-to-Payment. Windows: run the commands after each target by hand, with .venv\Scripts\python.
 PY ?= .venv/bin/python
 
-.PHONY: install data seed test validate sim scorecard scorecard-fcm live-one live-one-azure api worker dashboard dashboard-build smoke-sie smoke-llm live-read live-trips live-all up down reset
+.PHONY: install data seed test validate sim scorecard scorecard-fcm live-one live-one-azure api worker dashboard dashboard-build smoke-sie smoke-llm check-tls live-read live-trips live-all up down reset
 
 install:            ## create the venv and install (needs uv: https://docs.astral.sh/uv/)
 	uv venv .venv && uv pip install --python $(PY) -e ".[dev]"
@@ -42,6 +42,9 @@ dashboard-build:    ## build the dashboard so the API serves it at /
 
 smoke-sie:          ## one real call per SIE role (needs SIE_API_KEY or SIE_BASE_URL)
 	$(PY) scripts/smoke_sie.py
+
+check-tls:         ## why HTTPS to SIE / the LLM fails: issuer seen, certifi vs system vs bundle, one-line fix
+	$(PY) scripts/check_tls.py
 
 smoke-llm:          ## one real tool call with LLM_PROVIDER (anthropic | foundry | azure_openai); --check: config only
 	$(PY) scripts/smoke_llm.py $(ARGS)

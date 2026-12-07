@@ -183,6 +183,21 @@ docker compose exec api python scripts/seed_db.py
 docker compose exec api python -m sim.timelapse --no-reset
 ```
 
+## 7. Troubleshooting: "self-signed certificate in certificate chain"
+
+A corporate proxy or antivirus (Netskope, Zscaler, Avast, ...) intercepts HTTPS and re-signs it with its
+own root, which the OS trusts but Python's certifi bundle doesn't. TLS verification is never switched off;
+you only choose which roots to trust:
+
+```bash
+make check-tls    # per host (SIE, your LLM endpoint): the issuer Python sees, certifi / system / bundle, a one-line fix
+```
+- `intercepted by <issuer>: set TLS_TRUST=system`: add `TLS_TRUST=system` to `.env` (uses the OS trust store via `truststore`).
+- Not trusted by the OS store either: export the proxy's root CA as a `.pem` (ask IT, or Keychain Access → export),
+  then `TLS_TRUST=bundle` and `TLS_CA_BUNDLE=/path/to/root.pem` (certifi plus that root).
+- `TLS_TRUST` applies to SIE (`read/sie_client.py`, an httpx client with the same base URL and redirects off) and to
+  the Azure OpenAI / Anthropic / Foundry clients (`agents/llm.py`); see `src/podpay/tls.py`.
+
 ## Layout
 
 ```text

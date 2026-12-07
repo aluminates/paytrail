@@ -46,6 +46,14 @@ FOUNDRY_SCOPE = "https://ai.azure.com/.default"
 REQUEST_ID_HEADERS = ("request-id", "apim-request-id", "x-request-id", "x-ms-request-id")
 
 
+def _tls_kwargs(s, sdk: Any) -> dict[str, Any]:
+    """TLS_TRUST=system|bundle: the SDK's own http client, verifying with those roots; certifi keeps the default."""
+    from podpay import tls
+
+    client = tls.http_client(s, factory=sdk.DefaultHttpxClient)
+    return {"http_client": client} if client is not None else {}
+
+
 def build_client(s=None) -> tuple[Any, str]:
     """(client, description). LLM_PROVIDER=foundry -> AnthropicFoundry (Azure AI Foundry), else Anthropic."""
     import anthropic
@@ -71,12 +79,12 @@ def build_client(s=None) -> tuple[Any, str]:
             kwargs["azure_ad_token_provider"] = get_bearer_token_provider(DefaultAzureCredential(), FOUNDRY_SCOPE)
             auth = "Entra ID"
         where = kwargs.get("base_url") or kwargs["resource"]
-        return anthropic.AnthropicFoundry(**kwargs), f"foundry ({where}, {auth})"
+        return anthropic.AnthropicFoundry(**kwargs, **_tls_kwargs(s, anthropic)), f"foundry ({where}, {auth})"
     if s.llm_provider != "anthropic":
         raise RuntimeError(f"LLM_PROVIDER must be anthropic, foundry or azure_openai, not {s.llm_provider!r}")
     if not s.anthropic_api_key:
         raise RuntimeError("LLM_MODE=live needs ANTHROPIC_API_KEY (or LLM_PROVIDER=foundry)")
-    return anthropic.Anthropic(api_key=s.anthropic_api_key), "anthropic"
+    return anthropic.Anthropic(api_key=s.anthropic_api_key, **_tls_kwargs(s, anthropic)), "anthropic"
 
 
 def model_name(s=None) -> str:
@@ -174,6 +182,7 @@ def azure_openai_base_url(url: str | None) -> str:
 
 
 def build_azure_openai_client(s=None) -> tuple[Any, str]:
+    import openai
     from openai import OpenAI
 
     s = s or get_settings()
@@ -192,7 +201,7 @@ def build_azure_openai_client(s=None) -> tuple[Any, str]:
         key = get_bearer_token_provider(DefaultAzureCredential(), FOUNDRY_SCOPE)
         auth = "Entra ID"
     # our own retry loop below; no api-version parameter on the v1 endpoint
-    return OpenAI(base_url=base_url, api_key=key, max_retries=0), f"azure_openai ({base_url}, {auth})"
+    return OpenAI(base_url=base_url, api_key=key, max_retries=0, **_tls_kwargs(s, openai)), f"azure_openai ({base_url}, {auth})"
 
 
 def check_config(s=None) -> list[str]:
