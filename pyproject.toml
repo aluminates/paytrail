@@ -1,5 +1,5 @@
 [project]
-name = "pod-to-payment"
+name = "paytrail"
 version = "0.1.0"
 description = "Receivables agent for small Indian truck operators: POD check at delivery, tax-correct freight bills, deduction recovery. Infer-a-thon Track 1."
 readme = "README.md"
@@ -38,7 +38,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/podpay"]
+packages = ["src/paytrail"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

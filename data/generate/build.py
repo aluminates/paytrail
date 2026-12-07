@@ -37,8 +37,8 @@ from data.generate.catalog import (
     transit_hours,
     unit_value,
 )
-from podpay.domain.clock import IST
-from podpay.read.pdf import page_images
+from paytrail.domain.clock import IST
+from paytrail.read.pdf import page_images
 
 ROOT = Path(__file__).resolve().parents[2]
 

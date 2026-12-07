@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from podpay.verify.formats import make_gstin
+from paytrail.verify.formats import make_gstin
 
 OPERATOR = {
     "name": "Basava Logistics",

@@ -14,7 +14,7 @@ from pathlib import Path
 from data.generate import documents as docs
 from data.generate.build import TripWriter, fmt_date, fmt_dt
 from data.generate.catalog_fcm import DRIVERS, OPERATOR, ROUTE_STATE, SHIPPERS, TDS_PCT, TRIPS, VEHICLES, FcmTrip, gst_heads
-from podpay.domain.clock import IST
+from paytrail.domain.clock import IST
 
 ROOT = Path(__file__).resolve().parents[2]
 

@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("SIE_MODE", "live")
 
-from podpay.read.pipeline import read_audio  # noqa: E402
-from podpay.read.sie_client import flush_calls, get_gateway  # noqa: E402
+from paytrail.read.pipeline import read_audio  # noqa: E402
+from paytrail.read.sie_client import flush_calls, get_gateway  # noqa: E402
 
 EXPECTED = (("reached", "reached"), ("released", "released"), ("problem", "problem"), ("short", "problem"))
 AUDIO = {".ogg", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".webm"}

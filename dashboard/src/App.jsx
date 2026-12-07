@@ -8,7 +8,7 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <b>POD-to-Payment</b>
+        <b>Paytrail</b>
         <nav>{TABS.map((t) => <button key={t} className={t === tab ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</nav>
       </header>
       <main>

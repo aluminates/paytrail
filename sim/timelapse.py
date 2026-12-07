@@ -23,18 +23,18 @@ from pathlib import Path
 from sqlalchemy import select
 
 from data.generate.load import load as load_seed
-from podpay.channel.mock_whatsapp import parse_mock_payload
-from podpay.channel.webhook import ingest
-from podpay.db import repositories as repo
-from podpay.db.models import Message
-from podpay.db.session import session_scope
-from podpay.domain import clock
-from podpay.domain.enums import MessageState
-from podpay.knowledge import get_knowledge
-from podpay.orchestrator.scheduler import tick
-from podpay.outbox import outbox
-from podpay.read.sie_client import get_gateway
-from podpay.settings import ROOT
+from paytrail.channel.mock_whatsapp import parse_mock_payload
+from paytrail.channel.webhook import ingest
+from paytrail.db import repositories as repo
+from paytrail.db.models import Message
+from paytrail.db.session import session_scope
+from paytrail.domain import clock
+from paytrail.domain.enums import MessageState
+from paytrail.knowledge import get_knowledge
+from paytrail.orchestrator.scheduler import tick
+from paytrail.outbox import outbox
+from paytrail.read.sie_client import get_gateway
+from paytrail.settings import ROOT
 
 GOLD = ROOT / "data" / "gold"
 REVIEW_MINUTES = 30
@@ -75,7 +75,7 @@ def mark_gstr1_reported(lr_no: str) -> None:
 
 
 def owner_claims_interest(lr_no: str) -> None:
-    from podpay.orchestrator.workflows import claim_interest
+    from paytrail.orchestrator.workflows import claim_interest
 
     with session_scope() as s:
         trip = repo.trip_by_lr(s, lr_no)

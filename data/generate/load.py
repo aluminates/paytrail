@@ -7,8 +7,8 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
-from podpay.db.models import ComplianceDoc, Contract, Driver, Evidence, Operator, Payment, Shipper, Trip, Vehicle
-from podpay.db.session import init_db, session_scope
+from paytrail.db.models import ComplianceDoc, Contract, Driver, Evidence, Operator, Payment, Shipper, Trip, Vehicle
+from paytrail.db.session import init_db, session_scope
 
 
 def load(seed_path: Path, reset: bool = True) -> dict:

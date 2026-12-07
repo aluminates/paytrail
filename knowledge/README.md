@@ -1,6 +1,6 @@
 # knowledge/ — the system's legal, tax and domain context
 
-Everything the POD-to-Payment pipeline and agents know about Indian tax, law and
+Everything the Paytrail pipeline and agents know about Indian tax, law and
 transport documents lives here. Code never hard-codes a rate, threshold or section
 number: it reads them from `rules/*.yaml`. Claude never states a rule from memory:
 it is given the relevant `context/*.md` brief and cites rule ids, and the draft

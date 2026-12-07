@@ -10,8 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from podpay.domain.clock import IST
-from podpay.verify.formats import make_gstin
+from paytrail.domain.clock import IST
+from paytrail.verify.formats import make_gstin
 
 OPERATOR = {
     "name": "Ramesh Roadlines",

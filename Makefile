@@ -1,4 +1,4 @@
-# POD-to-Payment. Windows: run the commands after each target by hand, with .venv\Scripts\python.
+# Paytrail. Windows: run the commands after each target by hand, with .venv\Scripts\python.
 PY ?= .venv/bin/python
 
 .PHONY: install data seed test validate sim scorecard scorecard-fcm live-one live-one-azure api worker dashboard dashboard-build smoke-sie smoke-llm check-tls live-read live-trips live-all up down reset
@@ -29,10 +29,10 @@ scorecard-fcm: data ## the forward-charge operator (Basava Logistics): CGST/SGST
 	SIE_MODE=mock LLM_MODE=mock $(PY) -m eval.scorecard --gold data/gold_fcm
 
 api:                ## API + built dashboard on :8000
-	$(PY) -m uvicorn podpay.api.main:app --reload --port 8000
+	$(PY) -m uvicorn paytrail.api.main:app --reload --port 8000
 
 worker:             ## job worker + scheduler (use with INLINE_JOBS=false)
-	INLINE_JOBS=false $(PY) -m podpay.orchestrator.worker
+	INLINE_JOBS=false $(PY) -m paytrail.orchestrator.worker
 
 dashboard:          ## dashboard dev server on :5173 (proxies /api to :8000)
 	cd dashboard && npm install && npm run dev

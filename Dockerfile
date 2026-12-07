@@ -21,4 +21,4 @@ COPY scripts ./scripts
 COPY --from=dashboard /dashboard/dist ./dashboard/dist
 RUN python -m data.generate.build
 EXPOSE 8000
-CMD ["python", "-m", "uvicorn", "podpay.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "uvicorn", "paytrail.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

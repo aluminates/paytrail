@@ -8,10 +8,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 if __name__ == "__main__":
-    for path in (ROOT / "podpay.db",):
+    for path in (ROOT / "paytrail.db",):
         path.unlink(missing_ok=True)
     for folder in (ROOT / "runs",):
         if folder.exists():
             shutil.rmtree(folder)
     (ROOT / "runs").mkdir(exist_ok=True)
-    print("reset: podpay.db and runs/ cleared")
+    print("reset: paytrail.db and runs/ cleared")

@@ -1,8 +1,8 @@
 from datetime import datetime, timedelta
 
-from podpay.domain.clock import IST
-from podpay.verify import detention, draft_check
-from podpay.verify.draft_check import fact
+from paytrail.domain.clock import IST
+from paytrail.verify import detention, draft_check
+from paytrail.verify.draft_check import fact
 
 A = datetime(2026, 11, 1, 8, 0, tzinfo=IST)
 
@@ -55,7 +55,7 @@ def test_draft_checker_rule_status(k):
 
 
 def test_kannada_remark_is_classified_from_its_translation():
-    from podpay.verify.pod import classifiable_remark, remark_type, short_qty
+    from paytrail.verify.pod import classifiable_remark, remark_type, short_qty
 
     fields = {"remark": "4 ಚೀಲ ಕಡಿಮೆ", "remark_en": "4 bags less"}
     english = classifiable_remark(fields)
@@ -65,7 +65,7 @@ def test_kannada_remark_is_classified_from_its_translation():
 
 
 def test_hindi_remark_and_indic_digits_are_read_directly():
-    from podpay.verify.pod import ascii_digits, remark_type, short_qty
+    from paytrail.verify.pod import ascii_digits, remark_type, short_qty
 
     assert ascii_digits("೪ ಚೀಲ, ४ बोरी") == "4 ಚೀಲ, 4 बोरी"
     assert remark_type("४ बोरी कम") == "short" and short_qty("४ बोरी कम") == 4
@@ -76,11 +76,11 @@ def test_hindi_remark_and_indic_digits_are_read_directly():
 def test_superseded_drafts_cannot_be_approved_or_rejected():
     import pytest
 
-    from podpay.domain.enums import MessageState
-    from podpay.relationship.cases import PENDING
+    from paytrail.domain.enums import MessageState
+    from paytrail.relationship.cases import PENDING
 
     assert MessageState.SUPERSEDED not in PENDING and MessageState.SUPERSEDED == "superseded"
-    from podpay.outbox import outbox
+    from paytrail.outbox import outbox
 
     class Row:
         direction, state, problems = "out", MessageState.SUPERSEDED, ["superseded: paid"]

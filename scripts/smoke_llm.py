@@ -17,14 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 os.environ["LLM_MODE"] = "live"
 
-from podpay.agents.llm import check_config, make_llm, model_name, request_ids  # noqa: E402
-from podpay.settings import get_settings  # noqa: E402
+from paytrail.agents.llm import check_config, make_llm, model_name, request_ids  # noqa: E402
+from paytrail.settings import get_settings  # noqa: E402
 
 
 def describe(s) -> str:
     if s.llm_provider == "azure_openai":
-        from podpay.agents.llm import default_reasoning_effort
-        from podpay.knowledge import get_knowledge
+        from paytrail.agents.llm import default_reasoning_effort
+        from paytrail.knowledge import get_knowledge
 
         cfg = (get_knowledge().agents.get("providers") or {}).get("azure_openai") or {}
         api = cfg.get("api") or "chat"

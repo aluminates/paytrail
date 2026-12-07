@@ -45,7 +45,7 @@ class FakeResponses:
 
 @pytest.fixture()
 def responses_api(monkeypatch, request):
-    from podpay.knowledge import get_knowledge
+    from paytrail.knowledge import get_knowledge
 
     if "env" in request.fixturenames:
         request.getfixturevalue("env")
@@ -56,7 +56,7 @@ def responses_api(monkeypatch, request):
 
 
 def llm(client):
-    from podpay.agents.llm import AzureOpenAILLM
+    from paytrail.agents.llm import AzureOpenAILLM
 
     return AzureOpenAILLM(client=client)
 
@@ -100,11 +100,11 @@ def test_malformed_arguments_are_repaired_with_reasoning_kept(responses_api):
 
 
 def test_tool_loop_carries_reasoning_forces_the_tool_and_ends_in_a_judged_submit(env, monkeypatch, responses_api):
-    from podpay.agents import runtime
-    from podpay.agents.runtime import AgentSpec, Tool
-    from podpay.db.session import init_db, session_scope
-    from podpay.knowledge import get_knowledge
-    from podpay.settings import reset_settings_cache
+    from paytrail.agents import runtime
+    from paytrail.agents.runtime import AgentSpec, Tool
+    from paytrail.db.session import init_db, session_scope
+    from paytrail.knowledge import get_knowledge
+    from paytrail.settings import reset_settings_cache
 
     monkeypatch.setenv("LLM_MODE", "live")
     reset_settings_cache()
@@ -143,7 +143,7 @@ def test_tool_loop_carries_reasoning_forces_the_tool_and_ends_in_a_judged_submit
 
 
 def test_history_without_stored_turns_is_rebuilt_from_our_blocks():
-    from podpay.agents.llm import to_responses_input
+    from paytrail.agents.llm import to_responses_input
 
     history = [{"role": "user", "content": "Task"},
                {"role": "assistant", "content": [{"type": "tool_use", "id": "c1", "name": "get_x", "input": {"a": 1}}]},

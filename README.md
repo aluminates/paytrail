@@ -1,4 +1,4 @@
-# POD-to-Payment
+# Paytrail
 
 A WhatsApp-first receivables agent for India's small truck operators (Infer-a-thon Track 1).
 It reads POD photos, voice notes and trip documents with **SIE small models**, checks every
@@ -200,13 +200,13 @@ make check-tls    # per host (SIE, your LLM endpoint): the issuer Python sees, c
 - Not trusted by the OS store either: export the proxy's root CA as a `.pem` (ask IT, or Keychain Access → export),
   then `TLS_TRUST=bundle` and `TLS_CA_BUNDLE=/path/to/root.pem` (certifi plus that root).
 - `TLS_TRUST` applies to SIE (`read/sie_client.py`, an httpx client with the same base URL and redirects off) and to
-  the Azure OpenAI / Anthropic / Foundry clients (`agents/llm.py`); see `src/podpay/tls.py`.
+  the Azure OpenAI / Anthropic / Foundry clients (`agents/llm.py`); see `src/paytrail/tls.py`.
 
 ## Layout
 
 ```text
 knowledge/        tax and legal rules (YAML), deduction playbook, extraction schemas, model ids, agent settings, briefs
-src/podpay/
+src/paytrail/
   channel/        webhook, mock WhatsApp, WhatsApp Cloud API              (layer 1)
   orchestrator/   jobs (SKIP LOCKED), trip state machine, workflows, scheduler, worker
   read/           sie_client (the only SIE caller), ocr, extract, stamp, speech, translate, decide, guard, pii  (layer 2)
@@ -257,5 +257,5 @@ production. This system gives no tax or legal advice: the owner decides.
 - Late evidence (a gate pass after the bill draft) refreshes an unsent bill; a changed detention rebuilds it as `<no>-v2`. Weighbridge timestamps are not yet extracted (G-P7).
 - Place of supply follows IGST s.12(8) (`gst.place_of_supply.transport`, status secondary): a CA should check it before real forward-charge bills (gap G-B19).
 - WhatsApp Cloud API: template messages for sends outside the 24-hour window are still to do.
-- Alembic migrations and row-level security on child tables are still to do (`src/podpay/db/README.md`).
+- Alembic migrations and row-level security on child tables are still to do (`src/paytrail/db/README.md`).
 - The bill PDF needs WeasyPrint (`pip install -e ".[pdf]"`); HTML works without it.

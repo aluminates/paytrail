@@ -1,11 +1,11 @@
-# POD-to-Payment: project context for Claude Code
+# Paytrail: project context for Claude Code
 
 Read this first. It covers what the project is, every decision made so far, what the code does
 today, and what comes next. As of 7 Dec 2026.
 
 ## 1. The project in one paragraph
 
-POD-to-Payment is a WhatsApp-first receivables agent for India's small truck operators (1–10
+Paytrail is a WhatsApp-first receivables agent for India's small truck operators (1–10
 trucks), built for Superlinked's **Infer-a-thon, Track 1** ("Agentic Businesses in India":
 relationship-driven deals, credit terms, WhatsApp/phone follow-ups, multilingual documents,
 manual workflows). It does three jobs. It checks the proof of delivery (POD) the moment the driver
@@ -139,7 +139,7 @@ knowledge/          THE source of truth: rules/*.yaml (54 rules), playbooks/dedu
                     extraction.yaml (fields/labels per doc type), sie_models.yaml (one line per model), agents.yaml
                     (Claude model, limits), context/*.md (legal_brief, glossary, domain, landscape), sources.yaml,
                     gaps.md, validate.py
-src/podpay/
+src/paytrail/
   settings.py       env switches: SIE_MODE, LLM_MODE, DATABASE_URL, INLINE_JOBS, WHATSAPP_PROVIDER, TLS_TRUST ...
   tls.py            which roots to trust for SIE/LLM HTTPS (certifi | system | bundle); never disables verification
   channel/          webhook.py (dedupe, media by sha256, link to trip), mock_whatsapp.py, whatsapp_cloud.py
@@ -311,7 +311,7 @@ each call logs `responses usage: in / out (reasoning)`. A deployment that doesn'
 
 1. Read the Track 1 brief and judging criteria; adjust scope if needed.
 2. `make smoke-sie` with real bilty/POD photos and Kannada/Hindi voice notes; fix response parsing; record results in `MODELS.md`.
-3. `make smoke-llm`, `make live-one`, then `make live-trips` (azure_openai / gpt-6-luna); read the blocked drafts and agent logs; tune prompts in `src/podpay/agents/prompts/`.
+3. `make smoke-llm`, `make live-one`, then `make live-trips` (azure_openai / gpt-6-luna); read the blocked drafts and agent logs; tune prompts in `src/paytrail/agents/prompts/`.
 4. Run `make live-read` and check T25 (G-P3 is closed in mock: MADLAD must read the Kannada remark) and T38 (the faint-stamp honest miss) against the live detector.
 5. Demo polish: the 5-minute script (the mess → POD retake in Kannada → bill with detention → short remittance contested with a Hindi/English reply → scorecard + one-line model swap).
 6. Business validation, after the hackathon (see §13).
@@ -452,7 +452,7 @@ Basava: drivers +919845000201–202, shippers +919900000301–302, owner +910000
 
 ### 14.8 Ready-made prompts for Claude Code
 - "Read CLAUDE.md and knowledge/gaps.md, run `make test` and `make scorecard`, and tell me the state."
-- "Run `make smoke-sie`, fix any reply-parsing errors in src/podpay/read/sie_client.py, and keep the mock tests green."
+- "Run `make smoke-sie`, fix any reply-parsing errors in src/paytrail/read/sie_client.py, and keep the mock tests green."
 - "Run `make smoke-llm` (azure_openai), then `make live-one` and `make live-trips`; summarise blocked drafts and agent tool logs."
 - "Add a second remittance layout parser (Tally/Excel export) to deductions/remittance.py, with tests."
 - "Run `make live-trips` and summarise blocked drafts and agent tool logs; propose prompt changes."

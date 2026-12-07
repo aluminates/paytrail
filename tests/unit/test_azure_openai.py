@@ -12,7 +12,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def chat_api(monkeypatch, request):
     """These tests cover the Chat Completions path (api: chat); test_azure_responses.py covers api: responses."""
-    from podpay.knowledge import get_knowledge
+    from paytrail.knowledge import get_knowledge
 
     if "env" in request.fixturenames:
         request.getfixturevalue("env")  # env reloads knowledge: patch the config it loads
@@ -47,13 +47,13 @@ SUBMIT = {"name": "submit_x", "description": "Submit.",
 
 
 def llm(client):
-    from podpay.agents.llm import AzureOpenAILLM
+    from paytrail.agents.llm import AzureOpenAILLM
 
     return AzureOpenAILLM(client=client)
 
 
 def test_tool_specs_and_history_translate_to_chat_completions():
-    from podpay.agents.llm import to_openai_messages, to_openai_tools
+    from paytrail.agents.llm import to_openai_messages, to_openai_tools
 
     assert to_openai_tools([SUBMIT]) == [{"type": "function", "function": {
         "name": "submit_x", "description": "Submit.", "parameters": SUBMIT["input_schema"]}}]
@@ -134,7 +134,7 @@ def test_length_stop_retries_once_with_double_the_limit():
 
 
 def test_limits_come_from_knowledge():
-    from podpay.knowledge import get_knowledge
+    from paytrail.knowledge import get_knowledge
 
     model = llm(FakeClient([]))
     limits = get_knowledge().agents["providers"]["azure_openai"]
@@ -165,13 +165,13 @@ def test_dropped_temperature_is_logged(caplog):
 
 
 def test_tool_loop_ends_in_a_judged_submit_and_nudge_forces_the_tool(env, monkeypatch):
-    from podpay.agents import runtime
-    from podpay.agents.runtime import AgentSpec, Tool
-    from podpay.db.models import AgentRun
-    from podpay.db.session import init_db, session_scope
-    from podpay.observability import run_report
-    from podpay.knowledge import get_knowledge
-    from podpay.settings import reset_settings_cache
+    from paytrail.agents import runtime
+    from paytrail.agents.runtime import AgentSpec, Tool
+    from paytrail.db.models import AgentRun
+    from paytrail.db.session import init_db, session_scope
+    from paytrail.observability import run_report
+    from paytrail.knowledge import get_knowledge
+    from paytrail.settings import reset_settings_cache
 
     monkeypatch.setenv("LLM_MODE", "live")
     reset_settings_cache()
@@ -232,8 +232,8 @@ def test_status_errors_carry_a_hint(status, hint):
 
 
 def test_base_url_and_provider_selection(monkeypatch):
-    from podpay.agents.llm import AnthropicLLM, AzureOpenAILLM, azure_openai_base_url, make_llm
-    from podpay.settings import reset_settings_cache
+    from paytrail.agents.llm import AnthropicLLM, AzureOpenAILLM, azure_openai_base_url, make_llm
+    from paytrail.settings import reset_settings_cache
 
     assert azure_openai_base_url("https://r.openai.azure.com/openai/v1") == "https://r.openai.azure.com/openai/v1/"
     assert azure_openai_base_url("https://r.services.ai.azure.com/openai/v1/").endswith("/openai/v1/")
