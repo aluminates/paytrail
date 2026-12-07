@@ -55,13 +55,17 @@ def prepare(session: Session, message: Message, k: Knowledge, gateway: SIEGatewa
         return message
     message.text = draft_check.render(message.template, facts, k)
     message.max_amount = max(draft_check.amounts_used(message.template, facts) or [0])
+    message.guard_warning, message.guard_warning_ack = None, None  # every (re)check starts clean
     try:
-        safe, verdict, cats = guard_mod.check(gateway, message.text)
+        _, verdict, cats = guard_mod.check(gateway, message.text, guard_mod.outbound_context(k, message.loop))
     except SIECallFailed as error:
-        safe, verdict, cats = False, f"guard failed: {error}", []
-    if not safe:
+        verdict, cats = f"guard failed: {error}", []
+    action = guard_mod.outbound_action(k, verdict)
+    if action == "block":
         message.state, message.problems = MessageState.BLOCKED, [f"guard: {verdict} {cats}"]
         return message
+    if action == "warn":
+        message.guard_warning = guard_mod.warning(k, verdict, cats)
     try:
         message.gloss_en = gloss(gateway, message.text, message.language)
     except SIECallFailed:
@@ -78,11 +82,36 @@ def notify(session: Session, message: Message) -> None:
     try:
         get_provider().send_buttons(
             s.owner_phone,
-            f"Draft #{message.id} to the {message.audience} ({message.language}):\n\n{preview}",
-            [("approve:%d" % message.id, "Approve"), ("reject:%d" % message.id, "Reject")],
+            f"Draft #{message.id} to the {message.audience} ({message.language}):\n\n{preview}" + warning_line(message),
+            [("approve_ack:%d" % message.id, "Read warning, approve") if message.guard_warning
+             else ("approve:%d" % message.id, "Approve"), ("reject:%d" % message.id, "Reject")],
         )
     except Exception:  # a failed notification must not lose the draft
         log.warning("owner notification failed for message %s", message.id, exc_info=True)
+
+
+def warning_line(message: Message) -> str:
+    w = message.guard_warning
+    if not w:
+        return ""
+    return f"\n\n⚠ Safety check: {w['verdict']} ({', '.join(w['categories']) or 'no category'}). {w['note']}"
+
+
+def acknowledge_warning(session: Session, message_id: int, by: str) -> Message:
+    message = session.get(Message, message_id)
+    if message is None or message.direction != "out":
+        raise ApprovalRefused("no such draft")
+    if message.guard_warning:
+        message.guard_warning_ack = by
+    return message
+
+
+def notify_owner_text(text: str) -> None:
+    """A system note to the owner himself (a cancelled reminder, a changed draft): no approval needed."""
+    try:
+        get_provider().send_text(get_settings().owner_phone, text)
+    except Exception:
+        log.warning("owner note failed: %s", text, exc_info=True)
 
 
 def open_evidence(session: Session, message_id: int) -> Message:
@@ -98,6 +127,8 @@ def approve(session: Session, message_id: int, by: str, k: Knowledge, gateway: S
         raise ApprovalRefused("no such draft")
     if message.state == MessageState.SENT:
         return message  # idempotent: a double tap does not send twice
+    if message.state == MessageState.SUPERSEDED:
+        raise ApprovalRefused(f"draft was superseded: {message.problems}")
     if edited_template is not None:
         message.template = edited_template
         prepare(session, message, k, gateway)
@@ -107,6 +138,8 @@ def approve(session: Session, message_id: int, by: str, k: Knowledge, gateway: S
     disputes = message.loop in ("deduction", "followup")
     if disputes and message.max_amount > cap and not message.evidence_opened:
         raise ApprovalRefused("amount above the review limit: open the evidence before approving")
+    if message.guard_warning and not message.guard_warning_ack:
+        raise ApprovalRefused("the safety check left a warning: read and acknowledge it before approving")
     message.state, message.approved_by = MessageState.APPROVED, by
     session.flush()
     send(session, message)
@@ -115,6 +148,8 @@ def approve(session: Session, message_id: int, by: str, k: Knowledge, gateway: S
 
 def reject(session: Session, message_id: int, by: str, note: str) -> Message:
     message = session.get(Message, message_id)
+    if message.state == MessageState.SUPERSEDED:
+        raise ApprovalRefused(f"draft was superseded: {message.problems}")
     message.state = MessageState.REJECTED
     message.problems = [f"rejected by {by}: {note}"]
     return message

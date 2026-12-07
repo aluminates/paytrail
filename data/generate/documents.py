@@ -28,7 +28,7 @@ def _font(size: int) -> ImageFont.ImageFont:
 
 
 def render(lines: list[str], *, stamp: str | None = None, signature: bool = False, quality: str = "ok",
-           seed: int = 0) -> bytes:
+           seed: int = 0, faint_stamp: bool = False) -> bytes:
     rng = random.Random(seed)
     width, line_h = 1000, 40
     height = 140 + line_h * len(lines) + (260 if (stamp or signature) else 60)
@@ -47,6 +47,9 @@ def render(lines: list[str], *, stamp: str | None = None, signature: bool = Fals
         ld.text((cx - 105, cy - 40), "RECEIVED", fill=(60, 50, 160, 200), font=_font(30))
         ld.text((cx - 125, cy + 5), stamp[:20], fill=(60, 50, 160, 200), font=_font(20))
         layer = layer.rotate(rng.uniform(-12, 12), center=(cx, cy))
+        if faint_stamp:  # dry ink pad, smudged: a real stamp a detector can miss
+            layer = layer.filter(ImageFilter.GaussianBlur(3))
+            layer.putalpha(layer.getchannel("A").point(lambda a: a // 4))
         image = Image.alpha_composite(image.convert("RGBA"), layer).convert("RGB")
         draw = ImageDraw.Draw(image)
     if signature:

@@ -3,15 +3,25 @@ text, then a tag inside the family (except tds/shortage, where the evidence deci
 
 from __future__ import annotations
 
+import re
+
 from podpay.read.decide import classify
 from podpay.read.sie_client import SIECallFailed, SIEGateway
 
 EVIDENCE_DECIDES = {"tds", "shortage"}
 
 
+def expand(reason_text: str, expansions: list[list[str]]) -> str:
+    """Payer shorthand ("TDS @2% u/s 393") in words Decide reads reliably (deductions.yaml meta.reason_expansions)."""
+    for pattern, replacement in expansions:
+        reason_text = re.sub(pattern, replacement, reason_text, flags=re.IGNORECASE)
+    return reason_text
+
+
 def tag_line(gateway: SIEGateway, reason_text: str) -> tuple[str | None, str | None, float]:
     """(tag or None, family or None, confidence)."""
     k = gateway.k
+    reason_text = expand(reason_text, k.playbook["meta"].get("reason_expansions", []))
     families = k.playbook["meta"]["families"]
     try:
         family, p_family, _ = classify(

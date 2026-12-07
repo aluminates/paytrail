@@ -5,6 +5,7 @@ __pycache__/
 podpay.db
 runs/
 data/gold/
+data/gold_fcm/
 data/seed/seed.json
 data/real/photos/*
 data/real/voice/*

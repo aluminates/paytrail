@@ -31,6 +31,7 @@ class ReadResult:
     transcript_en: str | None = None
     intent: str | None = None
     problems: list[str] = field(default_factory=list)
+    method: str = "photo_ocr"  # photo_ocr | pdf_text | pdf_ocr | text (a CSV / text upload)
 
     def get(self, name: str, default: str | None = None) -> str | None:
         f = self.fields.get(name)

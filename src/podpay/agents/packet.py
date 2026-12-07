@@ -16,10 +16,12 @@ from podpay.outbox.outbox import create_draft
 from podpay.read.pii import PiiMap
 from podpay.read.sie_client import SIEGateway
 from podpay.relationship.profile import profile
+from podpay.relationship.tailoring import tailor
 from podpay.verify import draft_check
 from podpay.verify.draft_check import fact
 from podpay.verify.tds import tax_year
 
+COURIER_NOTE = "\nThe original proof of delivery is being sent to you by courier."
 FIXED_NOTE = ("Dear {{fact:payer}} accounts team,\nPlease find bill {{fact:bill_no}} for LR {{fact:lr_no}} "
               "({{fact:route}}) for {{fact:bill_total}}, with the stamped proof of delivery attached. "
               "{{fact:tax_note}}\nPayment is due by {{fact:due_date}}. Thank you.")
@@ -48,6 +50,14 @@ def unusual(session: Session, shipper: Shipper) -> bool:
     return (p.get("dispute_rate") or 0) >= 0.3
 
 
+def packet_attachments(session: Session, bill: Bill, trip: Trip, contract: Contract | None, k: Knowledge):
+    """The payer's tailoring plus the fixed attachments (POD, LR), in the order they are sent."""
+    ev = repo.evidence_map(session, trip.id)
+    tailored = tailor(session, bill, trip, contract, k)
+    base = [ev[r] for r in ("pod_image", "lr_image") if r in ev]
+    return tailored, base + [a for a in tailored.attachments if a not in base]
+
+
 def run_packet(session: Session, bill: Bill, trip: Trip, k: Knowledge, gateway: SIEGateway,
                feedback: str | None = None) -> Message | None:
     shipper = session.get(Shipper, trip.shipper_id)
@@ -57,15 +67,21 @@ def run_packet(session: Session, bill: Bill, trip: Trip, k: Knowledge, gateway: 
     contract = contract_for(session, trip)
     facts = bill_facts(session, bill, trip, shipper, contract)
     ev = repo.evidence_map(session, trip.id)
-    base_attach = [ev[r] for r in ("pod_image", "lr_image") if r in ev]
-    allowed_ids = evidence_ids_for_trip(session, trip.id)
+    tailored, base_attach = packet_attachments(session, bill, trip, contract, k)
+    if tailored.hold:
+        bill.status, bill.hold_reason = "held", tailored.hold
+        repo.open_review(session, f"bill:{bill.id}", "bill_held", tailored.hold, trip.id)
+        return None
+    allowed_ids = evidence_ids_for_trip(session, trip.id) | set(tailored.attachments)
     decl = declaration_evidence(session, operator.id, shipper.id, tax_year(bill.bill_date))
     if decl:
         allowed_ids.add(decl)
+    note = FIXED_NOTE + (COURIER_NOTE if tailored.courier_note else "")
+    facts["_tailoring"] = tailored.reasons  # shown to the owner: "attached because ..."
 
     if not unusual(session, shipper) and feedback is None:
         return create_draft(session, k, gateway, audience="shipper", to=shipper.contact_phone, language="en",
-                            template=FIXED_NOTE, facts=facts, loop="bill", attachments=base_attach, trip_id=trip.id)
+                            template=note, facts=facts, loop="bill", attachments=base_attach, trip_id=trip.id)
 
     def judge(sub: dict) -> list[str]:
         problems = draft_check.check(sub.get("cover_note_template", ""), facts, k)
@@ -77,13 +93,14 @@ def run_packet(session: Session, bill: Bill, trip: Trip, k: Knowledge, gateway: 
     mock_attach = base_attach + [ev[r] for r in ("gate_pass_image",) if r in ev] + ([decl] if decl else [])
     spec = AgentSpec(
         loop="packet", subject=f"bill:{bill.id}", system=prompts.system("packet.md", operator.name), task=(
-            f"Bill {bill.bill_no} for trip {trip.code} to {shipper.name}. Fact keys: {sorted(facts)}."
+            f"Bill {bill.bill_no} for trip {trip.code} to {shipper.name}. Fact keys: {sorted(x for x in facts if x[0] != '_')}. "
+            f"Already attached by the payer's rules: {tailored.attachments} ({'; '.join(tailored.reasons) or 'none'})."
             + (f" Owner feedback: {feedback}" if feedback else "")),
         tools=trip_tools(session, trip),
         submit=Tool("submit_bill_packet", "Submit the attachments and cover note (goes to the owner).", BILL_PACKET, judge),
         mock_plan=[("get_evidence", {}), ("get_check_results", {})],
         mock_policy=lambda _: {"attachments": mock_attach, "hold_bill": False, "hold_reason": "",
-                               "cover_note_template": FIXED_NOTE, "language": "en"},
+                               "cover_note_template": note, "language": "en"},
     )
     pii = PiiMap()
     result = run(session, spec, k, pii)
@@ -96,5 +113,6 @@ def run_packet(session: Session, bill: Bill, trip: Trip, k: Knowledge, gateway: 
         return None
     return create_draft(session, k, gateway, audience="shipper", to=shipper.contact_phone,
                         language=result.submission.get("language", "en"), template=result.submission["cover_note_template"],
-                        facts=facts, loop="bill", attachments=result.submission.get("attachments", []), trip_id=trip.id,
+                        facts=facts, loop="bill", trip_id=trip.id,
+                        attachments=list(dict.fromkeys(result.submission.get("attachments", []) + tailored.attachments)),
                         agent_run_id=result.run_id, pii_reverse=pii.reverse)

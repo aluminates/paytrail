@@ -1,4 +1,4 @@
-"""The synthetic world: one operator (Ramesh, 4 trucks, Hubballi), three shippers, 30 trips with
+"""The synthetic world: one operator (Ramesh, 4 trucks, Hubballi), three shippers, 38 trips with
 known faults. Every name, PAN, GSTIN and number here is invented. GSTINs carry valid checksums.
 
 Amounts are in paise. Expected outcomes are derived here by plain arithmetic, independently of
@@ -35,7 +35,7 @@ DRIVERS = [
 
 SHIPPERS = {
     "fmcg_distributor": {
-        "name": "Malnad FMCG Distributors Pvt Ltd", "pan": "AABCM4821K", "entity_type": "body_corporate",
+        "name": "Malnad FMCG Distributors Pvt Ltd", "pan": "AABCM4821K", "tan": "BLRM04821K", "entity_type": "body_corporate",
         "industry": "fmcg", "contact_name": "Shwetha (Accounts)", "contact_phone": "+919900000201",
         "contact_language": "kn", "consignee": "Sri Lakshmi Agencies",
         "contract": {"credit_days": 45, "rate_basis": "trip", "rates": {"Hubballi-Bengaluru": 3800000, "Hubballi-Belagavi": 1450000},
@@ -46,7 +46,7 @@ SHIPPERS = {
         "goods": "FMCG goods (cartons)", "packages": 400, "kg": 9200, "invoice_value": 64000000,  # Rs 1,600 per carton
     },
     "cement_dealer": {
-        "name": "Dharwad Cement Traders", "pan": "AAFFD7310Q", "entity_type": "partnership_firm",
+        "name": "Dharwad Cement Traders", "pan": "AAFFD7310Q", "tan": "BLRD07310Q", "entity_type": "partnership_firm",
         "industry": "cement", "contact_name": "Gupta ji (Accounts)", "contact_phone": "+919900000202",
         "contact_language": "hi", "consignee": "Dharwad Cement Traders, Hubballi depot",
         "contract": {"credit_days": 30, "rate_basis": "tonne", "rates": {"Bagalkot-Hubballi": 90000},
@@ -57,7 +57,7 @@ SHIPPERS = {
         "goods": "Cement (50 kg bags)", "packages": 500, "kg": 25000, "invoice_value": 17500000,  # Rs 350 per bag, Rs 7/kg
     },
     "fertiliser_co": {
-        "name": "Krishna Agro Fertilisers Ltd", "pan": "AAACK5512M", "entity_type": "body_corporate",
+        "name": "Krishna Agro Fertilisers Ltd", "pan": "AAACK5512M", "tan": "BLRK05512M", "entity_type": "body_corporate",
         "industry": "fertiliser", "contact_name": "Mr. Nagaraj", "contact_phone": "+919900000203",
         "contact_language": "en", "consignee": "Krishna Agro depot, Davanagere",
         "contract": {"credit_days": 60, "rate_basis": "trip", "rates": {"Hubballi-Davanagere": 2100000},
@@ -96,7 +96,8 @@ def _d(m: int, d: int) -> date:
 
 TRIPS: list[TripSpec] = [
     # clean
-    TripSpec("T01", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(10, 1), 0, 0, pay_days=33),
+    TripSpec("T01", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(10, 1), 0, 0, pay_days=33,
+             extras={"packet": {"must_not_attach": ["declaration"]}}),  # no TDS dispute yet: plain bill
     TripSpec("T02", "fmcg_distributor", "Hubballi-Belagavi", "clean", _d(10, 3), 1, 1, pay_days=36),
     TripSpec("T03", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(10, 6), 2, 2, pay_days=31),
     TripSpec("T04", "fmcg_distributor", "Hubballi-Belagavi", "clean", _d(10, 8), 3, 3, pay_days=40),
@@ -132,6 +133,21 @@ TRIPS: list[TripSpec] = [
     TripSpec("T28", "fertiliser_co", "Hubballi-Davanagere", "cross_lr_adjustment", _d(11, 9), 3, 3, pay_days=40),
     TripSpec("T29", "fmcg_distributor", "Hubballi-Bengaluru", "unreadable_pod", _d(11, 10), 0, 0),
     TripSpec("T30", "cement_dealer", "Bagalkot-Hubballi", "unreadable_lr", _d(11, 12), 1, 1, pay_days=25),
+    # more deduction types (Task 7)
+    TripSpec("T31", "fmcg_distributor", "Hubballi-Belagavi", "hamali_deducted", _d(11, 14), 3, 2, pay_days=30),
+    TripSpec("T32", "fmcg_distributor", "Hubballi-Bengaluru", "late_penalty_on_time", _d(11, 16), 0, 3, pay_days=31),
+    TripSpec("T33", "fertiliser_co", "Hubballi-Davanagere", "late_penalty_over_freight", _d(11, 17), 1, 0, pay_days=38),
+    TripSpec("T34", "fertiliser_co", "Hubballi-Davanagere", "neft_charges", _d(11, 18), 2, 1, pay_days=39),
+    TripSpec("T35", "cement_dealer", "Bagalkot-Hubballi", "multi_line", _d(11, 19), 3, 2, pay_days=24),
+    # bill tailoring: after T20 (TDS despite the declaration) and T17 (detention struck off)
+    TripSpec("T36", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(12, 8), 2, 0, pay_days=30,
+             extras={"packet": {"must_attach": ["declaration"]}}),
+    TripSpec("T37", "fertiliser_co", "Hubballi-Davanagere", "unclaimed_detention", _d(12, 9), 3, 1, pay_days=40,
+             extras={"packet": {"must_attach": ["timestamp_sheet"],
+                                # the gate pass arrives after the bill is drafted: the sheet sent must still list it
+                                "sheet_lists": ["voice_note", "pod", "gate_pass"]}}),
+    # honest miss (known limit)
+    TripSpec("T38", "fmcg_distributor", "Hubballi-Belagavi", "faint_stamp", _d(11, 13), 2, 2, pay_days=34),
 ]
 for i, spec in enumerate(TRIPS):
     spec.lr_no = str(4501 + i)

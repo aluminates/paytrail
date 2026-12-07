@@ -4,6 +4,7 @@ remark captured and classified. Runs on every POD photo before the driver leaves
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from podpay.domain.enums import CheckOutcome
 from podpay.domain.models import Check, ReadResult
@@ -12,7 +13,7 @@ from podpay.verify.formats import normalize_ref
 
 REMARK_PATTERNS = [
     ("under_protest", re.compile(r"under protest", re.I)),
-    ("short", re.compile(r"\bshort\b|shortage|less|कम", re.I)),
+    ("short", re.compile(r"\bshort\b|shortage|less|missing|कम|गायब", re.I)),
     ("torn", re.compile(r"\btorn\b|fata|फटा", re.I)),
     ("damaged", re.compile(r"damage", re.I)),
     ("wet", re.compile(r"\bwet\b|geela", re.I)),
@@ -20,20 +21,40 @@ REMARK_PATTERNS = [
 NO_REMARK = re.compile(r"^\s*(nil|none|ok|-+|good condition|received in good condition)?\s*$", re.I)
 
 
-def remark_type(remark: str | None) -> str:
+UNITS = r"(?:bags?|boxes|cartons|pkgs?|packages|बोरी|बोरे|बैग|पेटी|डिब्बे)?"
+QTY_BEFORE = re.compile(rf"(\d+)\s*{UNITS}\s*(?:short|less|missing|torn|damaged|कम|गायब)", re.I)
+QTY_AFTER = re.compile(rf"(?:short|less|missing)\s*(?:by\s*)?(\d+)\s*{UNITS}", re.I)
+
+
+def ascii_digits(text: str) -> str:
+    """Kannada ೪, Devanagari ४ and other Unicode decimal digits -> 4."""
+    return "".join(str(unicodedata.digit(ch)) if ch.isdigit() and not ch.isascii() else ch for ch in text)
+
+
+def classifiable_remark(fields: dict[str, str]) -> str | None:
+    """The MADLAD English of a non-English remark when there is one, else the remark itself."""
+    return fields.get("remark_en") or fields.get("remark")
+
+
+def remark_type(remark: str | None, original: str | None = None) -> str:
+    """Classify the (English) remark; English and Hindi words in the original are understood directly."""
     if remark is None or NO_REMARK.match(remark):
         return "clean"
-    for name, pattern in REMARK_PATTERNS:
-        if pattern.search(remark):
-            return name
+    for text in (remark, original):
+        for name, pattern in REMARK_PATTERNS:
+            if text and pattern.search(text):
+                return name
     return "other"
 
 
-def short_qty(remark: str | None) -> int | None:
-    if not remark:
-        return None
-    m = re.search(r"(\d+)\s*(?:bags?|boxes|cartons|pkgs?|packages)?\s*(?:short|torn|damaged)", remark, re.I)
-    return int(m.group(1)) if m else None
+def short_qty(remark: str | None, original: str | None = None) -> int | None:
+    for text in (remark, original):
+        if text:
+            text = ascii_digits(text)
+            m = QTY_BEFORE.search(text) or QTY_AFTER.search(text)
+            if m:
+                return int(m.group(1))
+    return None
 
 
 def check_pod(read: ReadResult, trip_lr: str, k: Knowledge, min_conf: float, requires_stamp: bool) -> list[Check]:
@@ -57,9 +78,12 @@ def check_pod(read: ReadResult, trip_lr: str, k: Knowledge, min_conf: float, req
     else:
         checks.append(Check("doc.pod", CheckOutcome.PASS, "LR number matches the trip", value=lr))
     remark = read.get("remark")
-    kind = remark_type(remark)
-    checks.append(Check("doc.pod", CheckOutcome.INFO, f"remark: {kind}" + (f" ('{remark}')" if remark else ""),
-                        value={"remark_type": kind, "short_qty": short_qty(remark), "remark": remark}))
+    english = classifiable_remark({n: f.value for n, f in read.fields.items()})
+    kind = remark_type(english, remark)
+    shown = f"'{remark}'" + (f" = '{english}'" if english != remark else "")
+    checks.append(Check("doc.pod", CheckOutcome.INFO, f"remark: {kind}" + (f" ({shown})" if remark else ""),
+                        value={"remark_type": kind, "short_qty": short_qty(english, remark), "remark": remark,
+                               "remark_en": english}))
     return checks
 
 

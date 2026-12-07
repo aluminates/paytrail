@@ -28,9 +28,11 @@ def _reset_caches() -> None:
 @pytest.fixture(scope="session")
 def gold_dir(tmp_path_factory) -> Path:
     from data.generate.build import build
+    from data.generate.build_fcm import build as build_fcm
 
     root = tmp_path_factory.mktemp("data")
     build(root)
+    build_fcm(root / "gold_fcm")
     return root
 
 
@@ -50,7 +52,8 @@ def env(tmp_path, gold_dir, monkeypatch):
     from podpay.domain import clock
 
     clock.set_now(None)
-    yield {"gold": gold_dir / "gold", "seed": gold_dir / "seed" / "seed.json", "tmp": tmp_path}
+    yield {"gold": gold_dir / "gold", "seed": gold_dir / "seed" / "seed.json", "tmp": tmp_path,
+           "gold_fcm": gold_dir / "gold_fcm"}
     clock.set_now(None)
     _reset_caches()
 
@@ -64,3 +67,4 @@ def k():
 
 os.environ.setdefault("SIE_MODE", "mock")
 os.environ.setdefault("LLM_MODE", "mock")
+os.environ["TLS_TRUST"] = "certifi"  # tests never use the local trust store (no network)

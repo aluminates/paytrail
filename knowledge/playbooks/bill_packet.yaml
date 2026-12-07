@@ -1,0 +1,41 @@
+# Bill tailoring: before a bill goes out, attach what this payer usually disputes. Plain rules keyed
+# by a shipper flag (derived in relationship/tailoring.py from deduction history and the contract).
+# The relationship layer will refine these later; the packet agent handles only unusual payers.
+meta:
+  version: 1
+  last_reviewed: 2026-12-07
+  # attachment kinds: declaration (s.393(4) on file for the tax year), pod_image, weighbridge_image,
+  # gate_pass_image (trip evidence), timestamp_sheet (rendered from the bracketed detention events)
+
+rules:
+  deducted_tds_despite_declaration:
+    when: "the payer deducted TDS from an earlier payment although our s.393(4) declaration was on file"
+    from_tags: [TDS_EXEMPT_DECLARED]
+    attach: [declaration]
+    reason: "the s.393(4) declaration: this payer deducted TDS despite it before"
+
+  disputed_shortage:
+    when: "the payer deducted for shortage or damage before"
+    from_tags: [SHORTAGE_POD_CLEAN, SHORTAGE_POD_REMARK, SHORTAGE_WITHIN_TOLERANCE, DAMAGE_DEDUCTION]
+    attach: [pod_image, weighbridge_image]
+    reason: "the stamped POD (and weighbridge slip, if any): this payer disputed a shortage before"
+
+  disputed_detention:
+    when: "the payer struck off detention before, and this bill has a detention line"
+    from_tags: [DETENTION_DISALLOWED]
+    only_if: bill_has_detention
+    attach: [timestamp_sheet, gate_pass_image]
+    reason: "a timestamp sheet for the detention: this payer disputed detention before"
+
+  requires_original_pod:
+    when: "the contract asks for the original (hard copy) POD"
+    from_contract: requires_original_pod
+    courier_note: true
+    reason: "the contract asks for the original POD: the cover note says it is sent by courier"
+
+  requires_stamped_pod:
+    when: "the contract asks for a stamped POD and the POD on file has no stamp"
+    from_contract: requires_stamped_pod
+    only_if: pod_unstamped
+    hold: true
+    reason: "the contract asks for a stamped POD and this one has no stamp: bill held"

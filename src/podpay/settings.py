@@ -12,6 +12,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,8 +36,21 @@ class Settings(BaseSettings):
     sie_base_url: str | None = None
     sie_timeout_s: float = 600.0  # Serverless cold starts can take minutes
     sie_cache_dir: Path = ROOT / "runs" / ".sie_cache"
+    pdf_max_pages: int = 10  # scanned PDFs: pages OCR'd per upload
     llm_mode: str = "mock"  # mock | live
+    llm_provider: str = "anthropic"  # anthropic | foundry (Claude on Azure AI Foundry) | azure_openai (OpenAI model)
     anthropic_api_key: str | None = None
+    anthropic_foundry_api_key: str | None = None  # empty -> Entra ID (DefaultAzureCredential, 'azure' extra)
+    anthropic_foundry_resource: str | None = None  # https://<resource>.services.ai.azure.com/anthropic
+    anthropic_foundry_base_url: str | None = None  # instead of the resource name
+    claude_deployment: str | None = None  # Foundry deployment name; overrides knowledge/agents.yaml model
+    azure_openai_base_url: str | None = None  # https://<resource>.openai.azure.com/openai/v1/ (or .services.ai.azure.com)
+    azure_openai_api_key: str | None = None  # empty -> Entra ID (DefaultAzureCredential, 'azure' extra)
+    azure_openai_deployment: str | None = None  # the deployment name, sent as `model` (e.g. gpt-6-luna)
+
+    # TLS for SIE and the LLM (podpay/tls.py): never disabled, only told which roots to trust
+    tls_trust: str = "certifi"  # certifi | system (OS store: proxy/antivirus roots) | bundle (certifi + TLS_CA_BUNDLE)
+    tls_ca_bundle: Path | None = None  # .pem with the extra root(s) for TLS_TRUST=bundle
 
     # paths
     knowledge_dir: Path = ROOT / "knowledge"
@@ -59,10 +73,27 @@ class Settings(BaseSettings):
     claude_input_usd_per_mtok: float | None = None
     claude_output_usd_per_mtok: float | None = None
 
+    @field_validator("tls_trust", mode="before")
+    @classmethod
+    def _tls_trust(cls, value: str | None) -> str:
+        mode = (value or "certifi").strip().lower()
+        if mode not in ("certifi", "system", "bundle"):
+            raise ValueError(f"TLS_TRUST must be certifi, system or bundle, not {value!r}")
+        return mode
+
+    @field_validator("tls_ca_bundle", mode="before")
+    @classmethod
+    def _empty_is_none(cls, value):
+        return value or None
+
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    from podpay import tls
+
+    settings = Settings()
+    tls.setup(settings)  # TLS_TRUST=system: the OS trust store for every client in this process
+    return settings
 
 
 def reset_settings_cache() -> None:

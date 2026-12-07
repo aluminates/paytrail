@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from podpay.agents.llm import AnthropicLLM, LLMResponse, MockLLM, live
+from podpay.agents.llm import LLMResponse, MockLLM, live, make_llm
 from podpay.db.models import AgentRun
 from podpay.knowledge import Knowledge
 from podpay.read.pii import PiiMap, mask_obj
@@ -53,7 +53,7 @@ class AgentResult:
 
 def _llm_for(spec: AgentSpec):
     if live():
-        return AnthropicLLM()
+        return make_llm()  # LLM_PROVIDER: anthropic | foundry | azure_openai
     return MockLLM(plan=list(spec.mock_plan), submit_tool=spec.submit.name, policy=spec.mock_policy or (lambda r: {}))
 
 
@@ -65,7 +65,7 @@ def run(session: Session, spec: AgentSpec, k: Knowledge, pii: PiiMap | None = No
     specs = [t.spec() for t in spec.tools] + [spec.submit.spec()]
     messages: list[dict[str, Any]] = [{"role": "user", "content": spec.task}]
     log: list[dict[str, Any]] = []
-    steps = revisions = tokens_in = tokens_out = 0
+    steps = revisions = tokens_in = tokens_out = malformed = 0
     nudged = False
     started = time.perf_counter()
     submission: dict[str, Any] | None = None
@@ -81,6 +81,9 @@ def run(session: Session, spec: AgentSpec, k: Knowledge, pii: PiiMap | None = No
         model = response.model or model
         tokens_in += response.input_tokens
         tokens_out += response.output_tokens
+        log.extend(response.events)  # provider notes: malformed-call repairs, length retries, dropped temperature
+        malformed += response.malformed_tool_calls
+        steps += response.repairs
         if response.stop_reason in ("refusal", "max_tokens"):
             stopped = f"stopped: {response.stop_reason}"
             break
@@ -139,7 +142,8 @@ def run(session: Session, spec: AgentSpec, k: Knowledge, pii: PiiMap | None = No
     row = AgentRun(loop=spec.loop, subject=spec.subject, model=model or cfg["model"],
                    prompt_version=k.version, knowledge_version=k.version, steps=steps, revisions=revisions,
                    input_tokens=tokens_in, output_tokens=tokens_out, seconds=round(time.perf_counter() - started, 3),
-                   outcome=outcome, stopped=stopped, log=json.loads(json.dumps(log, default=str)))
+                   outcome=outcome, stopped=stopped, malformed_tool_calls=malformed,
+                   log=json.loads(json.dumps(log, default=str)))
     session.add(row)
     session.flush()
     return AgentResult(submission, outcome, stopped, row.id, steps, revisions)

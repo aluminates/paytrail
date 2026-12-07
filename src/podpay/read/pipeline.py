@@ -4,13 +4,15 @@ or speech -> English -> intent for a voice note. Returns fields with confidence;
 from __future__ import annotations
 
 from podpay.domain.enums import DocType
-from podpay.domain.models import ReadResult
+from podpay.domain.models import Field, ReadResult
+from podpay.read import pdf
 from podpay.read.decide import classify
 from podpay.read.extract import extract_fields
 from podpay.read.ocr import read_image
 from podpay.read.sie_client import SIECallFailed, SIEGateway
 from podpay.read.speech import read_voice
 from podpay.read.stamp import stamp_and_signature
+from podpay.settings import get_settings
 
 KEY_FIELDS = {
     "lr": ["lr_no", "consignee", "vehicle_no"],
@@ -36,14 +38,34 @@ def detect_doc_type(gateway: SIEGateway, text: str) -> DocType:
     return DocType(label) if label else DocType.UNKNOWN
 
 
-def read_photo(gateway: SIEGateway, data: bytes, hint: DocType | None = None) -> ReadResult:
+TEXT_MIMES = ("text/", "application/csv", "application/json")
+
+
+def read_text(gateway: SIEGateway, data: bytes, mime: str | None) -> tuple[str, str, list[str]]:
+    """(text, method, problems). A text/CSV upload as is; a PDF by its text layer, else page OCR; a photo by OCR."""
+    if (mime or "").lower().startswith(TEXT_MIMES):
+        return data.decode("utf-8", errors="replace"), "text", []
+    if pdf.is_pdf(data, mime):
+        layer = pdf.text_layer(data)
+        if layer is not None:
+            return layer, "pdf_text", []
+        try:
+            pages = pdf.page_images(data, get_settings().pdf_max_pages)
+        except Exception as error:  # not a PDF pdfium can open: a garbled upload goes to review
+            return "", "pdf_ocr", [f"PDF could not be opened: {type(error).__name__}"]
+        return "\n".join(read_image(gateway, page) for page in pages), "pdf_ocr", []
+    return read_image(gateway, data), "photo_ocr", []
+
+
+def read_photo(gateway: SIEGateway, data: bytes, hint: DocType | None = None, mime: str | None = None) -> ReadResult:
+    """Any document upload: photo, scanned or text PDF, CSV/text export."""
     try:
-        text = read_image(gateway, data)
+        text, method, problems = read_text(gateway, data, mime)
     except SIECallFailed as error:
         return ReadResult(doc_type=hint or DocType.UNKNOWN, ocr_confidence=0.0, problems=[str(error)])
     min_chars = int(gateway.k.models["thresholds"]["min_ocr_chars"])
     doc_type = detect_doc_type(gateway, text) if len(text) >= min_chars else (hint or DocType.UNKNOWN)
-    result = ReadResult(doc_type=doc_type, text=text)
+    result = ReadResult(doc_type=doc_type, text=text, method=method, problems=problems)
     if len(text) < min_chars:
         result.ocr_confidence = 0.2
         result.problems.append(f"OCR read only {len(text)} characters (minimum {min_chars})")
@@ -57,11 +79,18 @@ def read_photo(gateway: SIEGateway, data: bytes, hint: DocType | None = None) ->
     keys = KEY_FIELDS.get(doc_type.value, [])
     found = sum(1 for k in keys if k in fields)
     result.ocr_confidence = round(0.6 + 0.4 * (found / len(keys)), 2) if keys else 0.9
-    if doc_type == DocType.POD:
+    if doc_type == DocType.POD and method == "photo_ocr":
         try:
             result.stamp_score, result.signature_score = stamp_and_signature(gateway, data)
         except SIECallFailed as error:
             result.problems.append(f"stamp check failed: {error}")
+        remark = result.get("remark")
+        if remark and not remark.isascii():  # Kannada/Hindi remark: classify the MADLAD English, keep the original
+            try:
+                result.fields["remark_en"] = Field("remark_en", gateway.translate(remark, "en"),
+                                                   model=gateway.k.model("translate"))
+            except SIECallFailed as error:
+                result.problems.append(f"remark translation failed: {error}")
     return result
 
 

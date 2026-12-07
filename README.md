@@ -9,9 +9,9 @@ driver or shipper has to reply, and sends **nothing without the owner's approval
 - Loop 2, at billing: a tax-correct freight bill (GST decision tree, detention bracketed by two independent timestamps), with every line linked to evidence.
 - Loop 3, after payment: every deduction is tagged (34 playbook tags), checked, and contested or accepted, with a reply that cites only verified facts and rules.
 
-Status: **draft implementation**. It runs end to end offline. In mock mode the 30-trip gold set
-scores 17/18 deductions correct, 27/27 bills correct and 0 unapproved sends; the one miss is a
-documented honest miss. Live SIE and Claude are wired with the exact SDK call shapes, but have
+Status: **draft implementation**. It runs end to end offline. In mock mode the 31-trip gold set
+scores 18/18 deductions correct, 28/28 bills correct and 0 unapproved sends; the one miss is a
+documented honest miss (T38: a faint stamp the detector misses, so the driver gets a needless retake). Live SIE and Claude are wired with the exact SDK call shapes, but have
 not been run against real keys yet: that is step 2 below.
 
 ---
@@ -23,9 +23,10 @@ Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node 18+ (dashboar
 ```bash
 cp .env.example .env          # defaults: SIE_MODE=mock, LLM_MODE=mock, SQLite
 make install                  # venv + dependencies
-make data                     # renders 30 gold trips: photos, voice notes, remittances, answer key
-make test                     # 63 tests: knowledge, verifier, agents, outbox, API, gold regression
-make scorecard                # replays all 30 trips through the webhook and scores them
+make data                     # renders 38 gold trips (+ a Form 168 upload) and the 5-trip forward-charge set
+make test                     # 89 tests: knowledge, verifier, agents, outbox, API, both gold sets
+make scorecard                # replays all 38 trips through the webhook and scores them (always mock mode)
+make scorecard-fcm            # the forward-charge operator (Basava Logistics, 5 trips)
 ```
 
 `make scorecard` prints a table and writes `runs/<timestamp>/scorecard.md`. In mock mode, SIE
@@ -72,14 +73,76 @@ record the result in `MODELS.md`.
 
 ## 3. Connect Claude
 
+Through the Anthropic API:
 ```
+LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...
 ```
-```bash
-make smoke-llm          # one tool call; prints the model served and the tokens used
+Or through Azure AI Foundry (deploy a Claude model in the Foundry portal first):
 ```
+LLM_PROVIDER=foundry
+ANTHROPIC_FOUNDRY_RESOURCE=my-resource      # or ANTHROPIC_FOUNDRY_BASE_URL=https://my-resource.services.ai.azure.com/anthropic
+ANTHROPIC_FOUNDRY_API_KEY=...               # leave empty to use Entra ID: pip install -e ".[azure]" and `az login`
+CLAUDE_DEPLOYMENT=claude-sonnet-5-5         # the deployment name, if it differs from the model id
+```
+Or an OpenAI model deployed in Azure AI Foundry / Azure OpenAI (Chat Completions with function calling;
+the agent loops, judges and draft checks are the same):
+```
+LLM_PROVIDER=azure_openai
+AZURE_OPENAI_BASE_URL=https://my-resource.openai.azure.com/openai/v1/   # or https://my-resource.services.ai.azure.com/openai/v1/
+AZURE_OPENAI_API_KEY=...                                                # leave empty to use Entra ID (".[azure]" extra)
+AZURE_OPENAI_DEPLOYMENT=gpt-6-luna                                      # the deployment name
+```
+```bash
+make smoke-llm ARGS=--check   # validate the configuration only, no network
+make smoke-llm                # prints provider, resource and deployment, then one tool call with tokens used
+make live-one-azure           # trip T20 end to end with the OpenAI model (SIE mocked)
+```
+A 404 means the base URL doesn't end in `/openai/v1/` or the deployment name is wrong; a 401 means
+the key or Entra ID login is wrong.
+
+**First Azure OpenAI run (gpt-6-luna, the default live setup):** set `LLM_PROVIDER=azure_openai` and the
+`AZURE_OPENAI_*` lines, then `make smoke-llm ARGS=--check` → `make smoke-llm` → `make live-one` (T20, SIE mocked)
+→ `make live-trips`.
+The provider uses the Responses API with `reasoning_effort: low` (`knowledge/agents.yaml` → `providers.azure_openai`).
+To change the effort edit that one line (`none | minimal | low | medium | high`) and rerun `make smoke-llm`, which prints
+the api, effort and reasoning tokens. `api: chat` also works, but on gpt-6-luna only with `reasoning_effort: none`
+(Chat Completions refuses function tools with reasoning).
+
+**First Foundry run (Claude):**
+1. In `.env`: `LLM_PROVIDER=foundry`, `ANTHROPIC_FOUNDRY_RESOURCE` (name only) or `ANTHROPIC_FOUNDRY_BASE_URL=https://<resource>.services.ai.azure.com/anthropic`, the key (or `az login`), and `CLAUDE_DEPLOYMENT=<your deployment name>`.
+2. `make smoke-llm ARGS=--check`: no network; prints exactly what is missing.
+3. `make smoke-llm`: one tool call. 401 = wrong key, 403 = wrong resource or no access, 404 = deployment name not found (`model` is the deployment name); request ids are printed.
+4. `make live-one`: trip T20 with Claude live and SIE mocked; read `runs/<ts>/scorecard.md` and the agent log.
+5. `make live-trips`: four trips with SIE and Claude live.
 The model id and limits (`max_steps`, `max_revisions`) are in `knowledge/agents.yaml`. The
-default is `claude-sonnet-5-5`.
+default is `claude-sonnet-5-5`; `CLAUDE_DEPLOYMENT` overrides it. Errors log the Foundry
+`request-id` / `apim-request-id` headers for support tickets.
+
+## 3a. MSMED interest (owner-triggered)
+
+A micro or small Udyam-registered operator must be paid within 45 days of acceptance (15 without a
+written agreement); after that, s.16 interest runs at 3x the RBI Bank Rate with monthly rests. A
+late remittance adds an `M1` line. On the Deductions page, **Claim interest** on that line (or
+`POST /api/bills/{id}/claim-interest`, `POST /api/cases/{id}/claim-interest`) drafts an s.16
+notice with the interest statement attached (principal, due date, days late, Bank Rate on the
+appointed day, interest). An owner's click skips the ₹500 minimum of the automatic suggestion,
+but the notice still waits for approval. Drafts never mention ODR.
+
+## 3b. A forward-charge operator (second gold set)
+
+Ramesh bills under reverse charge (no GST on his bills). `data/gold_fcm` is a second, separate
+world: **Basava Logistics**, GST-registered, forward charge at 18% (Annexure V filed for 2026-27),
+with a Karnataka and a Maharashtra shipper. Its tax invoices carry SAC 9965, the place of supply,
+both GSTINs and the Annexure III declaration; GST is split CGST + SGST within Karnataka and IGST to
+Maharashtra. If the Annexure V date or year is missing or outside the 1 Jan–31 Mar window, the bill
+falls back to reverse charge and the owner is told.
+
+```bash
+make scorecard-fcm      # 6 trips: intra-state, inter-state, TDS on GST, GST withheld before/after GSTR-1, unregistered buyer loaded in Goa
+```
+The clerk ticks "reported in GSTR-1" on a forward-charge bill (Trips page) so a payer's
+"GST withheld pending GSTR-1" deduction is contested instead of followed up.
 
 ## 4. Live test runs
 
@@ -87,7 +150,7 @@ default is `claude-sonnet-5-5`.
 | --- | --- | --- | --- | --- |
 | `make live-read` | live | mock | T11 T16 T20 T26 | Reading quality only |
 | `make live-trips` | live | live | T11 T16 T20 T24 | POD retake, detention, TDS contest, shortage contest and a follow-up, end to end |
-| `make live-all` | live | live | all 30 | The demo scorecard |
+| `make live-all` | live | live | all 38 | The demo scorecard |
 
 What to check after a live run:
 - `runs/<ts>/scorecard.md`: summary, misses (with the check that would catch them), and cost and latency.
@@ -109,7 +172,10 @@ curl -X POST localhost:8000/webhook/mock -H 'content-type: application/json' \
   -d '{"id":"m1","from":"+919845000101","type":"text","text":"Reached LR 4501","ts":"2026-10-01T22:30:00+05:30"}'
 # a photo: "type":"image", "media_b64": "<base64>", "mime":"image/jpeg", "text":"POD LR 4501"
 ```
-The clerk can upload a remittance PDF or photo with `POST /api/uploads` (multipart `file`).
+The clerk can upload a remittance PDF or photo with `POST /api/uploads` (multipart `file`), and
+Form 168 the same way (CSV or text export, or a photo/PDF for OCR; layout in `deductions/form168.py`).
+It is reconciled per payer and quarter; a shortfall after the Form 140 due date becomes a
+`TDS_NOT_IN_168` follow-up draft. The result shows on the Deductions page.
 The owner approves from the dashboard, or with WhatsApp buttons (`approve:<id>`) once the
 Cloud API is connected (`WHATSAPP_PROVIDER=cloud`; see `channel/whatsapp_cloud.py`).
 
@@ -121,6 +187,21 @@ docker compose exec api python scripts/seed_db.py
 docker compose exec api python -m sim.timelapse --no-reset
 ```
 
+## 7. Troubleshooting: "self-signed certificate in certificate chain"
+
+A corporate proxy or antivirus (Netskope, Zscaler, Avast, ...) intercepts HTTPS and re-signs it with its
+own root, which the OS trusts but Python's certifi bundle doesn't. TLS verification is never switched off;
+you only choose which roots to trust:
+
+```bash
+make check-tls    # per host (SIE, your LLM endpoint): the issuer Python sees, certifi / system / bundle, a one-line fix
+```
+- `intercepted by <issuer>: set TLS_TRUST=system`: add `TLS_TRUST=system` to `.env` (uses the OS trust store via `truststore`).
+- Not trusted by the OS store either: export the proxy's root CA as a `.pem` (ask IT, or Keychain Access → export),
+  then `TLS_TRUST=bundle` and `TLS_CA_BUNDLE=/path/to/root.pem` (certifi plus that root).
+- `TLS_TRUST` applies to SIE (`read/sie_client.py`, an httpx client with the same base URL and redirects off) and to
+  the Azure OpenAI / Anthropic / Foundry clients (`agents/llm.py`); see `src/podpay/tls.py`.
+
 ## Layout
 
 ```text
@@ -130,15 +211,15 @@ src/podpay/
   orchestrator/   jobs (SKIP LOCKED), trip state machine, workflows, scheduler, worker
   read/           sie_client (the only SIE caller), ocr, extract, stamp, speech, translate, decide, guard, pii  (layer 2)
   verify/         formats, documents, pod, detention, eway, weight, tds, gst, msmed, draft_check, engine (34 tags)  (layer 3)
-  billing/        GST decision tree, bill assembly, HTML/PDF
-  deductions/     remittance parser, classify, context, verdicts
-  relationship/   shipper profile, escalation ladder
+  billing/        GST decision tree (FCM/RCM, CGST+SGST/IGST), bill assembly, HTML/PDF, interest statement, timestamp sheet
+  deductions/     remittance parser, classify, context, verdicts, form168 (upload + TDS reconciliation)
+  relationship/   shipper profile, escalation ladder, tailoring (bill_packet.yaml rules)
   agents/         runtime (tool loop + judged submit), tools, schemas, prompts, 4 loops   (layer 4)
   outbox/         drafts → checks → owner approval → exactly-once send     (layer 5)
   observability/  JSON logs, spans, run report (SIE calls, tokens, ₹)
   api/            FastAPI: webhooks, dashboard API, approvals, scorecard
 dashboard/        React (Vite): approvals (WhatsApp style), trips, deductions, reviews, scorecard
-data/generate/    synthetic world + 30 gold trips with an independent answer key
+data/generate/    synthetic worlds (Ramesh: 38 trips + Form 168; Basava FCM: 5 trips) with independent answer keys
 sim/              time-lapse replay through the webhook, owner persona
 eval/             scorecard
 scripts/          smoke_sie, smoke_llm, seed_db, reset
@@ -156,7 +237,9 @@ tests/            unit, integration, gold regression
 4. **No send tool.** The outbox sends only approved rows. Disputes above ₹10,000 need the evidence opened first.
 5. **PII is masked before Claude** (regex plus pii-redact) and unmasked only in the outbox.
 6. **Bounded runs.** A step limit and one revision; a failed run goes to the human review queue.
-7. **Guard on both sides.** Inbound shipper text and outbound drafts both pass Qwen3Guard.
+7. **Guard on both sides.** Inbound shipper text and outbound drafts both pass Qwen3Guard. Outbound drafts are judged in
+   context (the situation, then the draft); Unsafe blocks, Controversial waits with a yellow warning the owner must tick
+   before Approve is enabled (`knowledge/agents.yaml` → `guard`).
 
 ## Changing a rule
 
@@ -167,9 +250,12 @@ production. This system gives no tax or legal advice: the owner decides.
 
 ## Draft: known gaps and TODO
 
-- Live SIE and Claude are untested against real keys (call shapes match the SDK and the cookbook).
+- The live LLM (an OpenAI model on Azure, `LLM_PROVIDER=azure_openai`, gpt-6-luna, Responses API) passes `make smoke-llm` and `make live-one`; live SIE is not yet run (call shapes match the SDK and the cookbook). Claude on Azure AI Foundry is wired but not called.
 - The remittance parser knows one SAP-like layout. Real payers vary, so unknown layouts go to the clerk.
-- Kannada handwriting OCR is unverified: no SIE OCR model lists Kannada (the scorecard's honest-miss story).
+- Kannada handwriting OCR is unverified: no SIE OCR model lists Kannada. Kannada POD remarks are translated by MADLAD before they are classified; live quality is unmeasured.
+- The honest miss (T38): a faint, smudged stamp the detector scores below the threshold gets a needless retake request.
+- Late evidence (a gate pass after the bill draft) refreshes an unsent bill; a changed detention rebuilds it as `<no>-v2`. Weighbridge timestamps are not yet extracted (G-P7).
+- Place of supply follows IGST s.12(8) (`gst.place_of_supply.transport`, status secondary): a CA should check it before real forward-charge bills (gap G-B19).
 - WhatsApp Cloud API: template messages for sends outside the 24-hour window are still to do.
 - Alembic migrations and row-level security on child tables are still to do (`src/podpay/db/README.md`).
 - The bill PDF needs WeasyPrint (`pip install -e ".[pdf]"`); HTML works without it.

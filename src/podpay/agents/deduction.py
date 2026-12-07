@@ -56,11 +56,25 @@ def _mock_policy(deductions: list[Deduction], k: Knowledge, attach: list[int]):
                     if status == "background":
                         cite = f" Basis: {{{{rule:{rule_id}}}}} {{{{note:verify}}}}."
                         break
-                parts.append(f"- {LABEL.get(family, 'Deduction')}: we request "
-                             f"{{{{fact:{d.line_ref}.contest_amount}}}}.{cite}")
+                if d.tag == "TDS_NOT_IN_168":  # tds.remedy.sequence R3
+                    ref = d.line_ref
+                    parts.append(f"- TDS of {{{{fact:{ref}.contest_amount}}}} deducted from our payments is not reflected in "
+                                 f"{{{{fact:{ref}.statement_form}}}}. Please file or correct your "
+                                 f"{{{{fact:{ref}.tds_statement_form}}}} and issue {{{{fact:{ref}.certificate_form}}}}; "
+                                 f"we cannot claim the credit until it is reported.{cite}")
+                elif d.tag == "GST_WITHHELD_PENDING_FILING" and verdict == Verdict.FOLLOW_UP.value:
+                    parts.append(f"- GST of {{{{fact:{d.line_ref}.contest_amount}}}} is held until our invoice shows in "
+                                 f"your GST return data. We are filing our return now; please release the GST as soon "
+                                 f"as it appears.{cite}")
+                else:
+                    parts.append(f"- {LABEL.get(family, 'Deduction')}: we request "
+                                 f"{{{{fact:{d.line_ref}.contest_amount}}}}.{cite}")
+        contested = any(line["verdict"] in (Verdict.CONTEST.value, Verdict.PARTIAL.value) for line in lines)
         body = ("Dear {{fact:payer}} accounts team,\nThank you for the payment against bill {{fact:bill_no}} "
-                "(LR {{fact:lr_no}}). The following deductions are not payable:\n" + "\n".join(parts) +
-                "\nThe supporting documents are attached. Please release the amounts with your next payment.")
+                "(LR {{fact:lr_no}}). " + ("The following deductions are not payable:\n" if contested
+                                           else "Please look into the following:\n") + "\n".join(parts) +
+                ("\nThe supporting documents are attached. Please release the amounts with your next payment."
+                 if contested else "\nThe supporting documents are attached."))
         return {"lines": lines, "reply_template": body, "language": "en", "attachments": attach,
                 "owner_note": "Drafted by the scripted agent (LLM_MODE=mock)."}
 
@@ -82,6 +96,10 @@ def run_deduction(session: Session, remittance: Remittance, deductions: list[Ded
     default_attach = [ev_map[r] for r in ("pod_image", "gate_pass_image", "weighbridge_image") if r in ev_map]
     if decl_ev and any(k.tag(d.tag).get("family") == "tds" for d in deductions):
         default_attach.append(decl_ev)
+    form168 = repo.compliance(session, operator.id, "form_168")
+    if form168 and form168.evidence_id and any(d.tag == "TDS_NOT_IN_168" for d in deductions):
+        allowed_ids.add(form168.evidence_id)  # the statement itself is the evidence
+        default_attach.append(form168.evidence_id)
 
     def judge(sub: dict) -> list[str]:
         problems = []

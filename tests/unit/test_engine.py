@@ -85,3 +85,47 @@ def test_remittance_parser():
     p = parse(text)
     assert p.lr_no == "4528" and p.gross == 2_100_000 and p.net == 1_850_000 and not p.problems
     assert p.lines == [{"line_ref": "D1", "reason": "Adj against previous bill", "amount": 250_000, "lr_ref": "4410"}]
+
+
+def test_remittance_pdf_with_a_text_layer_is_read_without_ocr(k):
+    from data.generate.pdf import text_pdf
+    from podpay.deductions.remittance import parse as parse_remittance
+    from podpay.read.pipeline import read_photo
+
+    class NoOcr:  # a gateway that fails if SIE is called
+        def __init__(self, k):
+            self.k, self.live = k, False
+
+        def ocr(self, _):
+            raise AssertionError("a text-layer PDF must not go to OCR")
+
+        def decide(self, *a, **kw):
+            raise AssertionError("doc type comes from keywords here")
+
+        def extract(self, text, schema, labels, role="extract"):
+            return {}
+
+    lines = ["PAYMENT ADVICE", "Payer: Krishna Agro Fertilisers Ltd", "Payment Date: 2026-12-03", "UTR: NEFTN2612034528",
+             "LR No: 4528", "Gross: 21,000.00", "D1 | Adj against previous bill | LR 4410 | 2,500.00", "Net Paid: 18,500.00"]
+    result = read_photo(NoOcr(k), text_pdf(lines), mime="application/pdf")
+    assert result.method == "pdf_text" and result.doc_type == "remittance"
+    parsed = parse_remittance(result.text)
+    assert parsed.lr_no == "4528" and parsed.net == 1_850_000 and not parsed.problems
+
+
+def test_payer_shorthand_is_expanded_before_decide_reads_it(k):
+    """Live Decide scores 'TDS @2% u/s 393' below the threshold; the expanded words clear it."""
+    from podpay.deductions.classify import tag_line
+
+    seen = []
+
+    class Gateway:
+        def __init__(self):
+            self.k = k
+
+        def decide(self, text, question, criteria, keywords):
+            seen.append(text)
+            return {name: (0.9 if name == "tds" else 0.01) for name in criteria}
+
+    assert tag_line(Gateway(), "TDS @2% u/s 393")[1] == "tds"
+    assert seen == ["TDS (tax deducted at source) at 2% under section 393"]

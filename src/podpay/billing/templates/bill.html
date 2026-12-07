@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Freight bill {{ bill.bill_no }}</title>
+<html lang="en"><head><meta charset="utf-8"><title>{% if bill.tax_mode in ('FCM5','FCM18') %}Tax invoice{% else %}Freight bill{% endif %} {{ bill.bill_no }}</title>
 <style>
  body{font-family:system-ui,sans-serif;max-width:760px;margin:24px auto;color:#1d1d1d}
  h1{font-size:20px;margin:0} .muted{color:#666;font-size:13px}
@@ -12,11 +12,13 @@
 <div class="muted">PAN {{ operator.pan }}{% if operator.gstin %} · GSTIN {{ operator.gstin }}{% endif %}{% if operator.udyam_no %} · Udyam {{ operator.udyam_no }} ({{ operator.udyam_category }}){% endif %}</div>
 <h2 style="font-size:16px">{% if bill.tax_mode in ('FCM5','FCM18') %}Tax invoice{% else %}Freight bill{% endif %} {{ bill.bill_no }} · {{ bill.bill_date }}</h2>
 <div>To: <b>{{ shipper.name }}</b>{% if shipper.gstin %} · GSTIN {{ shipper.gstin }}{% endif %}</div>
+{% if bill.tax_mode in ('FCM5','FCM18') %}<div class="muted">SAC {{ sac }} · Place of supply: state {{ bill.place_of_supply }} · Supplier GSTIN {{ operator.gstin }}</div>{% endif %}
 <div class="muted">LR {{ trip.lr_no }} · {{ trip.route }} · {{ trip.vehicle_no }} · e-way bill {{ trip.eway_bill_no or '—' }}</div>
 <table><tr><th>Description</th><th>Qty</th><th class="num">Amount</th><th>Evidence</th></tr>
 {% for line in bill.lines %}<tr><td>{{ line.description }}</td><td>{{ line.quantity|round(2) }}</td>
 <td class="num">{{ line.amount|inr }}</td>
 <td class="ev">{% for e in line.evidence_ids %}<a href="/api/evidence/{{ e }}">E{{ e }}</a>{% endfor %}</td></tr>{% endfor %}
+{% if bill.gst %}<tr><td colspan="2">Taxable value</td><td class="num">{{ bill.subtotal|inr }}</td><td></td></tr>{% endif %}
 <tr><th colspan="2">Total</th><th class="num">{{ bill.total|inr }}</th><th></th></tr></table>
 <div class="note">{{ bill.tax_note }}</div>
 <div class="note">Payment due within {{ credit_days }} days of acceptance of the service (MSMED Act s.15, where applicable).</div>

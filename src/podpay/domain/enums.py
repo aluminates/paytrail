@@ -56,6 +56,7 @@ class MessageState(StrEnum):
     APPROVED = "approved"
     REJECTED = "rejected"
     SENT = "sent"
+    SUPERSEDED = "superseded"            # its case closed (e.g. paid) before approval: never sent
 
 
 class TaxMode(StrEnum):

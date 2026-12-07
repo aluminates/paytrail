@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from podpay.knowledge import Knowledge
-from podpay.outbox.outbox import ApprovalRefused, approve, reject
+from podpay.outbox.outbox import ApprovalRefused, acknowledge_warning, approve, reject
 from podpay.read.sie_client import SIEGateway
 
 
@@ -14,8 +14,10 @@ def handle_button(session: Session, payload: str, by: str, k: Knowledge, gateway
     if not raw_id.isdigit():
         return "unknown action"
     message_id = int(raw_id)
-    if action == "approve":
+    if action in ("approve", "approve_ack"):
         try:
+            if action == "approve_ack":  # the button sits under the warning line in the same WhatsApp message
+                acknowledge_warning(session, message_id, f"{by} (whatsapp)")
             approve(session, message_id, by, k, gateway)
             return f"draft {message_id} sent"
         except ApprovalRefused as error:

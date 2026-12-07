@@ -15,6 +15,9 @@ _env.filters["inr"] = inr
 
 
 def bill_html(context: dict[str, Any]) -> str:
+    from podpay.knowledge import get_knowledge
+
+    context = {"sac": get_knowledge().value("gst.place_of_supply.transport", "sac"), **context}
     return _env.get_template("bill.html").render(**context)
 
 
@@ -29,3 +32,11 @@ def to_pdf(html: str, out: Path) -> Path | None:
         return None
     HTML(string=html).write_pdf(out)
     return out
+
+
+def interest_statement_html(context: dict[str, Any]) -> str:
+    return _env.get_template("interest_statement.html").render(**context)
+
+
+def timestamp_sheet_html(context: dict[str, Any]) -> str:
+    return _env.get_template("timestamp_sheet.html").render(**context)

@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session
 from podpay.billing.bill import contract_for
 from podpay.db import repositories as repo
 from podpay.db.models import Bill, ComplianceDoc, Deduction, Operator, Shipper, Trip
+from podpay.deductions.form168 import reported_tds
 from podpay.domain import clock
 from podpay.domain.dates import parse_date, parse_datetime, parse_int
 from podpay.knowledge import Knowledge
 from podpay.verify.engine import DeductionContext
-from podpay.verify.pod import remark_type, short_qty
+from podpay.verify.pod import classifiable_remark, remark_type, short_qty
 from podpay.verify.tds import tax_year
 
 
@@ -34,12 +35,14 @@ def build(session: Session, deduction: Deduction, k: Knowledge) -> DeductionCont
 
     pod_doc, pod_fields = repo.latest_doc(session, trip.id, "pod") if trip else (None, {})
     remark = pod_fields.get("remark")
+    english = classifiable_remark(pod_fields)
     t = k.models["thresholds"]
     pod = {}
     if pod_doc:
         pod = {"stamp": (pod_doc.stamp_score or 0) >= t["min_stamp_score"],
                "signature": (pod_doc.signature_score or 0) >= t["min_signature_score"],
-               "remark": remark, "remark_type": remark_type(remark), "short_qty": short_qty(remark),
+               "remark": remark, "remark_en": english, "remark_type": remark_type(english, remark),
+               "short_qty": short_qty(english, remark),
                "ocr_confidence": pod_doc.ocr_confidence, "received_date": parse_date(pod_fields.get("received_date")),
                "lr_no": pod_fields.get("lr_no")}
 
@@ -65,7 +68,7 @@ def build(session: Session, deduction: Deduction, k: Knowledge) -> DeductionCont
     if bill:
         det_line = next((line for line in bill.lines if line.kind == "detention"), None)
         bill_view = {"bill_no": bill.bill_no, "bill_date": bill.bill_date, "subtotal": bill.subtotal, "gst": bill.gst,
-                     "total": bill.total, "tax_mode": bill.tax_mode,
+                     "total": bill.total, "tax_mode": bill.tax_mode, "gstr1_reported": bill.gstr1_reported,
                      "freight": sum(line.amount for line in bill.lines if line.kind == "freight"),
                      "detention": {"amount": det_line.amount, "evidence_ids": det_line.evidence_ids,
                                    "hours": float(det_line.quantity)}
@@ -77,10 +80,7 @@ def build(session: Session, deduction: Deduction, k: Knowledge) -> DeductionCont
         gross_list.append(remittance.gross)
     first_payment = min([p.paid_on for p in payments] + [pay_date])
 
-    form168 = repo.compliance(session, operator.id, "form_168")
-    form168_tds = None
-    if form168:
-        form168_tds = (form168.data or {}).get("tds_by_payer", {}).get(shipper.code)
+    form168_tds = reported_tds(session, operator.id, shipper.tan, pay_date)
 
     ledger_doc = session.query(ComplianceDoc).filter(ComplianceDoc.kind == "ledger").order_by(ComplianceDoc.id.desc()).first()
     ledger = ((ledger_doc.data or {}).get(trip.lr_no, {}) if (ledger_doc and trip) else {})

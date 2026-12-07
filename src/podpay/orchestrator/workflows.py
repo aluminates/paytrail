@@ -34,6 +34,7 @@ from podpay.db.models import (
 )
 from podpay.db.session import session_scope
 from podpay.deductions import context as dctx
+from podpay.deductions import form168
 from podpay.deductions.classify import tag_line
 from podpay.deductions.remittance import parse as parse_remittance
 from podpay.deductions.verdicts import allowed_dicts, needs_owner
@@ -43,6 +44,7 @@ from podpay.domain.enums import DocType, MessageState, TripState
 from podpay.domain.models import ReadResult
 from podpay.knowledge import get_knowledge
 from podpay.observability.tracing import span
+from podpay.orchestrator import bill_refresh
 from podpay.orchestrator.jobs import dispatch
 from podpay.orchestrator.trip_state import EVENT_STATE, transition
 from podpay.outbox.approval import handle_button
@@ -51,6 +53,7 @@ from podpay.read.decide import reply_class, voice_intent
 from podpay.read.pipeline import read_audio, read_photo
 from podpay.read.sie_client import current_trip_id, get_gateway
 from podpay.read.translate import to_english
+from podpay.relationship import cases
 from podpay.settings import get_settings
 from podpay.storage.media import get_store
 from podpay.verify import engine, msmed
@@ -66,7 +69,8 @@ ROLE = {DocType.LR: "lr_image", DocType.POD: "pod_image", DocType.EWAY_BILL: "ew
 
 
 def _save_document(session, msg: InboundMessage, result: ReadResult, model: str) -> Document:
-    doc = Document(media_sha256=msg.media_sha256, trip_id=msg.trip_id, doc_type=result.doc_type.value, ocr_model=model,
+    doc = Document(media_sha256=msg.media_sha256, trip_id=msg.trip_id, doc_type=result.doc_type.value,
+                   ocr_model=model if result.method in ("photo_ocr", "pdf_ocr") else result.method, read_method=result.method,
                    ocr_confidence=result.ocr_confidence, text=result.text, stamp_score=result.stamp_score,
                    signature_score=result.signature_score)
     session.add(doc)
@@ -78,6 +82,20 @@ def _save_document(session, msg: InboundMessage, result: ReadResult, model: str)
 
 def _event(session, trip_id: int, kind: str, ts, source: str, evidence_id: int | None, **data) -> None:
     session.add(TripEvent(trip_id=trip_id, type=kind, ts=ts, source=source, evidence_id=evidence_id, data=data))
+
+
+def _late_evidence(session, trip_id: int | None, evidence_id: int) -> None:
+    """New evidence on a trip whose bill is drafted but not sent: refresh the draft (Task D)."""
+    bill = repo.bill_for_trip(session, trip_id) if trip_id else None
+    if bill is not None and bill.status == "draft":
+        dispatch("refresh_bill", {"trip_id": trip_id, "evidence_id": evidence_id}, key=f"refresh_bill:{evidence_id}")
+
+
+def refresh_bill(trip_id: int, evidence_id: int) -> None:
+    k, gw = get_knowledge(), get_gateway()
+    with session_scope() as session, span("refresh_bill", trip_id=trip_id):
+        outcome = bill_refresh.refresh(session, session.get(Trip, trip_id), session.get(Evidence, evidence_id), k, gw)
+        log.info("refresh_bill trip %s evidence %s: %s", trip_id, evidence_id, outcome)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -118,7 +136,7 @@ def _process(session, msg: InboundMessage, k, gw) -> None:
         if media.kind == "voice":
             _voice(session, msg, data, media, k, gw)
         else:
-            _document(session, msg, data, k, gw, role)
+            _document(session, msg, data, k, gw, role, media.mime)
         return
     if not msg.text:
         return
@@ -135,6 +153,7 @@ def _process(session, msg: InboundMessage, k, gw) -> None:
             _event(session, msg.trip_id, intent, msg.received_at, "whatsapp_text", ev.id)
             if intent in EVENT_STATE:
                 transition(session, session.get(Trip, msg.trip_id), EVENT_STATE[intent], f"driver text: {intent}")
+        _late_evidence(session, msg.trip_id, ev.id)
     else:
         repo.open_review(session, f"inbound:{msg.provider_message_id}", "unknown_sender", msg.text[:300], msg.trip_id)
 
@@ -157,10 +176,11 @@ def _voice(session, msg: InboundMessage, data: bytes, media: Media, k, gw) -> No
             transition(session, session.get(Trip, msg.trip_id), EVENT_STATE[result.intent], f"voice note: {result.intent}")
     elif result.intent == "problem":
         repo.open_review(session, f"trip:{msg.trip_id}", "driver_problem", result.transcript_en or result.text, msg.trip_id)
+    _late_evidence(session, msg.trip_id, ev.id)
 
 
-def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str) -> None:
-    result = read_photo(gw, data)
+def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str, mime: str | None = None) -> None:
+    result = read_photo(gw, data, mime=mime)
     doc = _save_document(session, msg, result, k.model("ocr"))
     ev = Evidence(trip_id=msg.trip_id, source="photo", media_sha256=msg.media_sha256, document_id=doc.id,
                   ts=msg.received_at, quoted_text=result.text[:500], data={"role": ROLE.get(result.doc_type, "photo")})
@@ -169,6 +189,9 @@ def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str) -> No
     min_conf = float(k.agents["review"]["min_ocr_confidence"])
     if result.doc_type == DocType.REMITTANCE:
         dispatch("process_remittance", {"document_id": doc.id, "sender": msg.sender}, key=f"remittance:{doc.id}")
+        return
+    if result.doc_type == DocType.FORM_168:
+        dispatch("process_form168", {"document_id": doc.id}, key=f"form168:{doc.id}")
         return
     if result.doc_type == DocType.UNKNOWN or (result.ocr_confidence < min_conf and result.doc_type != DocType.POD):
         repo.open_review(session, f"document:{doc.id}", "low_confidence",
@@ -185,7 +208,8 @@ def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str) -> No
         received = parse_datetime(f"{result.get('received_date', '')} {result.get('received_time', '')}".strip())
         if received:
             _event(session, trip.id, "pod_signed", received, "pod", ev.id)
-        transition(session, trip, TripState.DELIVERED, "POD received")
+        if repo.bill_for_trip(session, trip.id) is None:
+            transition(session, trip, TripState.DELIVERED, "POD received")
         session.flush()
         dispatch("verify_pod", {"trip_id": trip.id, "document_id": doc.id}, key=f"verify_pod:{doc.id}")
     elif result.doc_type == DocType.GATE_PASS:
@@ -193,6 +217,9 @@ def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str) -> No
             ts = parse_datetime(result.get(field))
             if ts:
                 _event(session, trip.id, kind, ts, "gate_pass", ev.id)
+        _late_evidence(session, trip.id, ev.id)
+    elif result.doc_type == DocType.WEIGHBRIDGE:
+        _late_evidence(session, trip.id, ev.id)
     elif result.doc_type in (DocType.LR, DocType.EWAY_BILL, DocType.INVOICE):
         if result.doc_type == DocType.LR:
             transition(session, trip, TripState.IN_TRANSIT, "LR photo received at dispatch")
@@ -228,7 +255,12 @@ def verify_pod(trip_id: int, document_id: int) -> None:
                            contract.requires_stamped_pod if contract else True)
         repo.save_checks(session, f"trip:{trip.id}", checks, k.version)
         outcome = pod_outcome(checks)
-        if outcome == "pass":
+        if outcome == "pass" and repo.bill_for_trip(session, trip.id) is not None:
+            # a POD retake after the bill was built: refresh the unsent draft, never a second bill
+            ev = session.scalars(select(Evidence).where(Evidence.document_id == doc.id)).first()
+            if ev is not None:
+                _late_evidence(session, trip.id, ev.id)
+        elif outcome == "pass":
             trip.accepted_on = parse_date(fields.get("received_date")) or clock.now().date()
             transition(session, trip, TripState.POD_VERIFIED, "POD passed all checks")
             session.flush()
@@ -268,6 +300,8 @@ def build_bill(trip_id: int) -> None:
                              f"{detention.hours:g} h beyond free time but no agreed detention terms: owner decides "
                              "whether to request goodwill", trip.id)
         bill, decision = assemble_bill(session, trip, detention, k, repo.evidence_map(session, trip.id))
+        if decision.owner_note:
+            repo.open_review(session, f"bill:{bill.id}", "gst_option_invalid", decision.owner_note, trip.id)
         transition(session, trip, TripState.BILLED, f"bill {bill.bill_no}")
         if bill.hold_reason:
             bill.status = "held"
@@ -358,6 +392,8 @@ def _remittance(session, doc, parsed, trip: Trip, bill: Bill, k, gw) -> None:
     real = [d for d in deductions if d.line_ref != "M1"]
     transition(session, trip, TripState.SHORT_PAID if real else TripState.PAID, f"remittance {remittance.utr}")
     needs_reply = [d for d in deductions if any(a["verdict"] in ("contest", "partial", "follow_up") for a in d.allowed)]
+    disputed = any(d.line_ref != "M1" for d in needs_reply)  # the deduction case takes over the overdue one
+    cases.close_on_payment(session, trip, remittance.utr, pay_date, disputed)
     if not needs_reply:
         for d in deductions:
             d.verdict = d.allowed[0]["verdict"] if d.allowed else "review"
@@ -369,6 +405,44 @@ def _remittance(session, doc, parsed, trip: Trip, bill: Bill, k, gw) -> None:
     message = run_deduction(session, remittance, deductions, k, gw)
     if message is not None:
         transition(session, trip, TripState.DISPUTED, "deductions contested")
+
+
+# ---------------------------------------------------------------------------------------------
+# Form 168: TDS reconciliation (the clerk uploads the annual tax statement)
+# ---------------------------------------------------------------------------------------------
+
+
+def process_form168(document_id: int) -> None:
+    k, gw = get_knowledge(), get_gateway()
+    with session_scope() as session, span("process_form168", document_id=document_id):
+        doc = session.get(Document, document_id)
+        operator = session.scalars(select(Operator).order_by(Operator.id)).first()
+        parsed = form168.parse(doc.text)
+        if parsed.problems:
+            repo.open_review(session, f"document:{doc.id}", "form168_unparsed",
+                             f"Form 168 not read: {'; '.join(parsed.problems)[:300]}", None)
+            if not parsed.rows:
+                return
+        ev = session.scalars(select(Evidence).where(Evidence.document_id == doc.id)).first()
+        stored = form168.store(session, operator.id, parsed, ev.id if ev else None, clock.now().date())
+        results = form168.reconcile(session, stored, k, clock.now().date())
+        stored.data = {**stored.data, "reconciliation": [r.as_dict() for r in results]}
+        for result in results:
+            if result.status != "shortfall":
+                continue
+            line = form168.shortfall_line(session, result)
+            if line is None:
+                continue
+            ctx = dctx.build(session, line, k)
+            evaluation = engine.evaluate("TDS_NOT_IN_168", ctx, k)
+            line.tag, line.tag_confidence, line.allowed = "TDS_NOT_IN_168", 1.0, allowed_dicts(evaluation)
+            line.facts, line.rule_ids, line.knowledge_version = evaluation.facts, evaluation.legal_basis, k.version
+            repo.save_checks(session, f"deduction:{line.id}", evaluation.checks, k.version)
+            token = current_trip_id.set(line.trip_id)
+            try:
+                run_deduction(session, result.remittance, [line], k, gw)
+            finally:
+                current_trip_id.reset(token)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -422,6 +496,34 @@ def followup_due(case_id: int) -> None:
             run_followup(session, case, k, gw, reply_class=None)
 
 
+def claim_interest(*, case_id: int | None = None, bill_id: int | None = None) -> int | None:
+    """The owner's click: draft an s.16 interest notice for a case or a bill (late-paid or overdue).
+    Returns the draft's message id; None when nothing is claimable (a review item says why)."""
+    k, gw = get_knowledge(), get_gateway()
+    with session_scope() as session:
+        if case_id is not None:
+            case = session.get(Case, case_id)
+        else:
+            bill = session.get(Bill, bill_id)
+            trip = session.get(Trip, bill.trip_id)
+            case = session.scalars(select(Case).where(Case.trip_id == trip.id, Case.status == "open")
+                                   .order_by(Case.id.desc())).first()
+            if case is None:
+                m1 = session.scalars(select(Deduction).where(Deduction.trip_id == trip.id,
+                                                             Deduction.tag == "MSMED_INTEREST_OMITTED")).all()
+                case = Case(shipper_id=trip.shipper_id, trip_id=trip.id, amount=0, stage="new",
+                            deduction_ids=[d.id for d in m1], next_action_at=None,
+                            history=[{"ts": clock.now().isoformat(), "event": "owner claims s.16 interest"}])
+                session.add(case)
+                session.flush()
+        token = current_trip_id.set(case.trip_id)
+        try:
+            message = run_followup(session, case, k, gw, claim_interest=True)
+        finally:
+            current_trip_id.reset(token)
+        return message.id if message else None
+
+
 def open_overdue_case(bill_id: int) -> None:
     with session_scope() as session:
         bill = session.get(Bill, bill_id)
@@ -442,6 +544,9 @@ def redraft(message_id: int) -> None:
     with session_scope() as session:
         message = session.get(Message, message_id)
         feedback = "; ".join(message.problems or [])
+        case = session.get(Case, message.case_id) if message.case_id else None
+        if case is not None and case.status != "open" and message.loop in ("followup", "deduction"):
+            return  # the case was closed (paid, waived, settled): nothing to redraft
         if message.loop == "followup" and message.case_id:
             run_followup(session, session.get(Case, message.case_id), k, gw, feedback=feedback)
         elif message.loop == "pod_gate" and message.trip_id:
@@ -460,7 +565,9 @@ HANDLERS = {
     "process_inbound": process_inbound,
     "verify_pod": verify_pod,
     "build_bill": build_bill,
+    "refresh_bill": refresh_bill,
     "process_remittance": process_remittance,
+    "process_form168": process_form168,
     "shipper_reply": shipper_reply,
     "followup_due": followup_due,
     "open_overdue_case": open_overdue_case,

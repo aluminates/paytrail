@@ -33,6 +33,8 @@ class Operator(Base):
     gta_registered: Mapped[bool] = mapped_column(Boolean, default=False)
     issues_lr: Mapped[bool] = mapped_column(Boolean, default=True)
     forward_charge_option: Mapped[str | None] = mapped_column(String(8))  # None | FCM5 | FCM18 (Annexure V)
+    annexure_v_filed_on: Mapped[date | None] = mapped_column(Date)
+    annexure_v_fy: Mapped[str | None] = mapped_column(String(9))  # first financial year of the option, "2026-27"
     udyam_no: Mapped[str | None] = mapped_column(String(30))
     udyam_category: Mapped[str | None] = mapped_column(String(10))  # micro | small | medium
     udyam_date: Mapped[date | None] = mapped_column(Date)
@@ -66,6 +68,7 @@ class Shipper(Base):
     code: Mapped[str] = mapped_column(String(40), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     gstin: Mapped[str | None] = mapped_column(String(15))
+    tan: Mapped[str | None] = mapped_column(String(10))  # TDS deductor account no.: how Form 168 names the payer
     entity_type: Mapped[str] = mapped_column(String(30))  # body_corporate | partnership_firm | registered_person | individual ...
     industry: Mapped[str] = mapped_column(String(30))  # fmcg | cement | fertiliser
     contact_name: Mapped[str] = mapped_column(String(100))
@@ -106,6 +109,7 @@ class Trip(Base):
     driver_id: Mapped[int | None] = mapped_column(ForeignKey("driver.id"))
     shipper_id: Mapped[int] = mapped_column(ForeignKey("shipper.id"))
     route: Mapped[str] = mapped_column(String(60))
+    from_state: Mapped[str | None] = mapped_column(String(2))  # GST state code of the loading point (place of supply)
     distance_km: Mapped[int] = mapped_column(Integer)
     goods: Mapped[str] = mapped_column(String(60))
     packages: Mapped[int | None] = mapped_column(Integer)
@@ -166,6 +170,7 @@ class Document(Base):
     trip_id: Mapped[int | None] = mapped_column(ForeignKey("trip.id"), index=True)
     doc_type: Mapped[str] = mapped_column(String(25))
     ocr_model: Mapped[str] = mapped_column(String(80))
+    read_method: Mapped[str] = mapped_column(String(10), default="photo_ocr")  # photo_ocr | pdf_text | pdf_ocr | text
     ocr_confidence: Mapped[float] = mapped_column(Float, default=1.0)
     text: Mapped[str] = mapped_column(Text, default="")
     stamp_score: Mapped[float | None] = mapped_column(Float)
@@ -235,7 +240,11 @@ class Bill(Base):
     subtotal: Mapped[int] = mapped_column(BigInteger)
     gst: Mapped[int] = mapped_column(BigInteger, default=0)
     total: Mapped[int] = mapped_column(BigInteger)
-    status: Mapped[str] = mapped_column(String(15), default="draft")  # draft | held | submitted | paid
+    status: Mapped[str] = mapped_column(String(15), default="draft")  # draft | held | submitted | paid | superseded
+    version: Mapped[int] = mapped_column(Integer, default=1)  # >1: rebuilt before sending (late evidence)
+    supersedes_id: Mapped[int | None] = mapped_column(Integer)  # the unsent bill this version replaces
+    place_of_supply: Mapped[str | None] = mapped_column(String(2))  # GST state code of the recipient
+    gstr1_reported: Mapped[bool] = mapped_column(Boolean, default=False)  # forward charge: invoice in our GSTR-1
     hold_reason: Mapped[str | None] = mapped_column(Text)
     submitted_on: Mapped[date | None] = mapped_column(Date)
     knowledge_version: Mapped[str] = mapped_column(String(20))
@@ -247,6 +256,7 @@ class BillLine(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     bill_id: Mapped[int] = mapped_column(ForeignKey("bill.id"), index=True)
     kind: Mapped[str] = mapped_column(String(20))  # freight | detention | gst
+    tax_head: Mapped[str | None] = mapped_column(String(5))  # gst lines: cgst | sgst | igst
     description: Mapped[str] = mapped_column(Text)
     quantity: Mapped[float] = mapped_column(Float, default=1)
     rate: Mapped[int] = mapped_column(BigInteger, default=0)
@@ -334,6 +344,8 @@ class Message(Base):
     gloss_en: Mapped[str | None] = mapped_column(Text)
     facts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     attachments: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    superseded_attachments: Mapped[list[Any]] = mapped_column(JSON, default=list)  # replaced before sending
+    history: Mapped[list[Any]] = mapped_column(JSON, default=list)  # {"at", "note"}: changes while waiting
     state: Mapped[str] = mapped_column(String(20), default="drafted")
     problems: Mapped[list[Any]] = mapped_column(JSON, default=list)
     loop: Mapped[str] = mapped_column(String(15))
@@ -342,6 +354,8 @@ class Message(Base):
     agent_run_id: Mapped[int | None] = mapped_column(Integer)
     max_amount: Mapped[int] = mapped_column(BigInteger, default=0)
     evidence_opened: Mapped[bool] = mapped_column(Boolean, default=False)
+    guard_warning: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # {verdict, categories, note}: owner must read
+    guard_warning_ack: Mapped[str | None] = mapped_column(String(40))  # who acknowledged it, before approving
     approved_by: Mapped[str | None] = mapped_column(String(40))
     provider_message_id: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -362,6 +376,7 @@ class AgentRun(Base):
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     seconds: Mapped[float] = mapped_column(Float, default=0)
     outcome: Mapped[str] = mapped_column(String(15))  # submitted | review | error
+    malformed_tool_calls: Mapped[int] = mapped_column(Integer, default=0)
     stopped: Mapped[str | None] = mapped_column(Text)
     log: Mapped[list[Any]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

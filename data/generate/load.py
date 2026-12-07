@@ -18,6 +18,8 @@ def load(seed_path: Path, reset: bool = True) -> dict:
         op = seed["operator"]
         operator = Operator(name=op["name"], pan=op["pan"], gstin=op["gstin"], gta_registered=op["gta_registered"],
                             issues_lr=op["issues_lr"], forward_charge_option=op["forward_charge_option"],
+                            annexure_v_filed_on=date.fromisoformat(op["annexure_v_filed_on"]) if op.get("annexure_v_filed_on") else None,
+                            annexure_v_fy=op.get("annexure_v_fy"),
                             udyam_no=op["udyam_no"], udyam_category=op["udyam_category"],
                             udyam_date=date.fromisoformat(op["udyam_date"]), owner_phone=op["owner_phone"],
                             language=op["language"])
@@ -34,7 +36,7 @@ def load(seed_path: Path, reset: bool = True) -> dict:
         for code, sh in seed["shippers"].items():
             row = Shipper(operator_id=operator.id, code=code, name=sh["name"], gstin=sh["gstin"], entity_type=sh["entity_type"],
                           industry=sh["industry"], contact_name=sh["contact_name"], contact_phone=sh["contact_phone"],
-                          contact_language=sh["contact_language"])
+                          contact_language=sh["contact_language"], tan=sh.get("tan"))
             s.add(row)
             s.flush()
             shippers[code] = row
@@ -44,7 +46,9 @@ def load(seed_path: Path, reset: bool = True) -> dict:
                            detention=c["detention"], weight_tolerance_pct=c["weight_tolerance_pct"],
                            hamali_borne_by=c["hamali_borne_by"], agreed_transit_days=c["agreed_transit_days"],
                            penalty_clauses={}))
-            decl = sh["declaration"]
+            decl = sh.get("declaration")
+            if decl is None:  # this payer was never given a s.393(4) declaration
+                continue
             ev = Evidence(trip_id=None, source="document", quoted_text=(
                 f"Declaration under s.393(4) of the Income-tax Act, 2025 by {op['name']} (PAN {op['pan']}) for tax year "
                 f"2026-27: business of plying goods carriages; owns {len(seed['vehicles'])} goods carriages "
@@ -63,7 +67,7 @@ def load(seed_path: Path, reset: bool = True) -> dict:
         s.flush()
         for t in seed["trips"]:
             s.add(Trip(operator_id=operator.id, code=t["code"], lr_no=t["lr_no"], vehicle_no=t["vehicle_no"],
-                       driver_id=drivers[t["driver_phone"]].id, shipper_id=shippers[t["shipper"]].id, route=t["route"],
+                       driver_id=drivers[t["driver_phone"]].id, shipper_id=shippers[t["shipper"]].id, route=t["route"], from_state=t.get("from_state"),
                        distance_km=t["distance_km"], goods=t["goods"], packages=t["packages"],
                        dispatched_kg=t["dispatched_kg"], invoice_no=t["invoice_no"], invoice_value=t["invoice_value"],
                        eway_bill_no=t["eway_bill_no"], booked_at=datetime.fromisoformat(t["booked_at"]),

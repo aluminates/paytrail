@@ -231,3 +231,13 @@ sources:
     url: https://www.m1xchange.com/thought-xchange/two-rules-one-outcome-how-gem-treds-and-the-rbi-master-direction-2026-are-making-treds-easier-for-msmes/
     type: secondary
     accessed: 2026-12-05
+  igst_act_s12_cbic:
+    title: "IGST Act 2017, s.12 (place of supply where supplier and recipient are in India), sub-section (8): transportation of goods. CBIC tax information portal"
+    url: https://taxinformation.cbic.gov.in/
+    type: primary
+    accessed: null   # portal not reachable from the build machine on 7 Dec 2026; CA to confirm the text
+  cbic_circ_184_16_2022:
+    title: "CBIC Circular 184/16/2022-GST (27 Dec 2022): ITC where the place of supply is under the proviso to IGST s.12(8); quotes s.12(8)"
+    url: https://taxinformation.cbic.gov.in/
+    type: primary
+    accessed: null   # not fetched; CA to confirm

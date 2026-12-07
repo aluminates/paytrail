@@ -21,6 +21,7 @@ Closed in round 2: G-B3 (annual declaration before the first payment), G-B4 (s.5
 | G-B14b | Carriage by Road Act s.10(2) wording; whether 1–10 truck owners must register as common carriers under the 2011 Rules | carriage.* | unresolved |
 | G-B17 | Rule 46 invoice fields, s.31(3)(f), Circular 178/10/2022 (all from memory) | gst.credit_note, gst.gta.unregistered_documents | background |
 | G-B18 | Whether GST TDS under s.51 applies to RCM GTA supplies to government/PSU payers | gst.tds_s51 | judgement |
+| G-B19 | Place of supply for GTA and the CGST+SGST / IGST split | gst.place_of_supply.transport | Rule implemented per IGST s.12(8); status secondary; the CBIC sources could not be fetched (`accessed: null`); needs a CA check before real FCM bills. |
 | G-C1 | Real deduction wording and remittance formats from pilot shippers | D7, D8 | needs pilot data |
 | G-C2 | Fertiliser and FMCG shortage tolerances | SHORTAGE_WITHIN_TOLERANCE | learn per shipper |
 
@@ -30,9 +31,11 @@ Closed in round 2: G-B3 (annual declaration before the first payment), G-B4 (s.5
 
 | Id | Gap | Where |
 | --- | --- | --- |
-| G-P1 | Live SIE and Claude untested against real keys | `make smoke-sie`, `make smoke-llm` |
+| G-P1 | Live LLM works (azure_openai gpt-6-luna on the Responses API: `make smoke-llm`, `make live-one` T20 pass, 7 Dec); live SIE and `make live-trips` not yet run; Claude on Foundry wired, not called. The dev laptop's Netskope proxy intercepts HTTPS: fixed with `TLS_TRUST=system` (`make check-tls`) | `make smoke-sie`, `make smoke-llm`, `make live-one` |
 | G-P2 | Remittance layouts beyond the SAP-like one | `deductions/remittance.py` |
-| G-P3 | Non-English POD remarks: translate before classifying (T25 honest miss) | `verify/pod.py`, `read/translate.py` |
+| G-P3 | ~~Non-English POD remarks: translate before classifying~~ **closed 7 Dec**: MADLAD `remark_en` before classifying; T25 now correct in mock (live depends on MADLAD) | `read/pipeline.py`, `verify/pod.py` |
 | G-P4 | WhatsApp template messages outside the 24-hour window | `channel/whatsapp_cloud.py` |
 | G-P5 | Alembic migrations; row-level security on child tables | `db/` |
-| G-P6 | Form 168 upload and reconciliation (TDS_NOT_IN_168 handler exists; no intake yet) | `orchestrator/workflows.py` |
+| G-P6 | ~~Form 168 upload and reconciliation~~ **closed 7 Dec**: clerk upload (CSV, text-layer PDF, scanned PDF via SIE OCR) → per payer and quarter reconciliation after the Form 140 due date → TDS_NOT_IN_168 follow-up (R3); a garbled PDF goes to review | `deductions/form168.py`, `read/pdf.py`, `orchestrator/workflows.py` |
+| G-P7 | Weighbridge slips are stored as evidence but their date/time is not extracted as a detention timestamp source yet. Small; **after the demo recording** (detention already brackets from gate pass, driver message, POD time) | `orchestrator/workflows.py` `_document` |
+| G-P8 | Bill versions rebuilt before sending reuse the number with a `-v2` suffix. Matters only for GST tax invoices (forward charge); RCM bills aren't tax invoices. Kept for the demo. **Question for the CA:** can a revised GST invoice carry a suffix, or must it be a new serial number, or a credit/debit note? | `billing/bill.py` |

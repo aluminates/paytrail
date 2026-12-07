@@ -15,6 +15,18 @@ meta:
   defaults:
     waive_below_inr: 200          # relationship layer may suggest waiving below this
     owner_review_above_inr: 10000 # mirrors review.max_auto_contest_amount
+  # Payer shorthand expanded before SIE Decide reads a reason (the remittance keeps the original text).
+  # Live Decide scores "TDS @2% u/s 393" at 0.36 (below min_decide_score); expanded it clears the threshold.
+  # Case-insensitive regex -> replacement, applied in order.
+  reason_expansions:
+    - ['\bTDS\b(?!\s*\()', 'TDS (tax deducted at source)']
+    - ['\bu/s\b', 'under section']
+    - ['@\s*', 'at ']
+    - ['\bchgs?\b', 'charges']
+    - ['\bctns?\b', 'cartons']
+    - ['\bdly\b', 'delivery']
+    - ['\bagst\b', 'against']
+    - ['\badj\b\.?', 'adjustment']
   # Two-step tagging: SIE Decide picks the family from the reason text; inside `tds` and
   # `shortage` the EVIDENCE picks the exact tag (verify/engine.py refine()); elsewhere Decide
   # picks among the family's tags. A reason that names another LR is always CROSS_LR_ADJUSTMENT.

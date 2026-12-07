@@ -92,6 +92,21 @@ rules:
     status: secondary
     sources: [cgst_rules, notif_06_2023_ctr]
 
+  gst.place_of_supply.transport:
+    section: "IGST Act 2017, s.12(8)"
+    rule: "Place of supply of services by way of transportation of goods (supplier and recipient both in India): (a) to a registered person, the location of that person; (b) to anyone else, the location where the goods are handed over for their transportation."
+    limbs:
+      registered_recipient: "recipient's location: the state code of the recipient's GSTIN"
+      unregistered_recipient: "where the goods are handed over for transport: the loading point's state"
+    proviso: "Destination outside India: out of scope here; flag to review if ever met (Circular 184/16/2022-GST)."
+    intra_state_test: "supplier's GSTIN state code == place of supply -> CGST + SGST in equal halves; otherwise IGST"
+    split:
+      intra_state: {cgst: 0.5, sgst: 0.5}
+      inter_state: {igst: 1.0}
+    sac: "9965"
+    status: secondary
+    sources: [igst_act_s12_cbic, cbic_circ_184_16_2022]
+
   gst.gta.registration:
     rule: "A person making only supplies on which the recipient pays tax under RCM is exempt from registration (Notif. 5/2017-CT under s.23(2), still applied in 2026). The exemption is lost if the operator also serves recipients outside the RCM list or opts for forward charge. Otherwise the s.22 threshold applies (INR 20 lakh for services; INR 10 lakh in special-category states — background)."
     gta_registered_false_valid_if: "every shipper is an RCM-category recipient and no Annexure V option"
