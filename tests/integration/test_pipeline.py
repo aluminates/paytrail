@@ -229,3 +229,15 @@ def test_bill_tailoring_rules(env):
         pod, _ = repo.latest_doc(s, trip.id, "pod")
         pod.stamp_score = 0.0
         assert "stamped POD" in tailor(s, bill, trip, contract, k).hold
+
+
+def test_deductions_demo_api_shows_the_reply_line_per_contested_line(env):
+    from fastapi.testclient import TestClient
+
+    from podpay.api.main import create_app
+
+    _run(env, ["T35"])
+    rows = {d["line_ref"]: d for d in TestClient(create_app()).get("/api/deductions").json()}
+    assert rows["D1"]["family"] == "tds" and "₹225" in rows["D1"]["reply_line"]
+    assert rows["D2"]["tag"] == "HAMALI_UNLOADING" and "₹900" in rows["D2"]["reply_line"]
+    assert rows["D3"]["tag"] == "PAYMENT_CHARGES" and rows["D3"]["reply_line"] is None  # accepted: not in the reply

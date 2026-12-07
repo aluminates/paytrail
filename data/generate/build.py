@@ -138,8 +138,10 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
     vehicle = VEHICLES[spec.vehicle]["vehicle_no"]
     lang = driver["language"]
     start = t0(spec)
-    arrival = start + timedelta(hours=transit_hours(km))
-    wait = {"unclaimed_detention": 30, "detention_disallowed": 40, "detention_no_terms": 20}.get(spec.fault, 2.5)
+    late_hours = {"late_penalty_over_freight": 48}.get(spec.fault, 0)  # a breakdown on the way
+    arrival = start + timedelta(hours=transit_hours(km) + late_hours)
+    wait = {"unclaimed_detention": 30, "detention_disallowed": 40, "detention_no_terms": 20,
+            "late_penalty_over_freight": 30}.get(spec.fault, 2.5)
     release = arrival + timedelta(hours=wait)
     signed = release - timedelta(minutes=15)
     ewb_no = f"3512{int(spec.lr_no):08d}"
@@ -164,7 +166,8 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
     text, _ = REACHED_TEXT[lang]
     w.text(arrival + timedelta(minutes=2), driver["phone"], text)
 
-    detention_trip = spec.fault in ("unclaimed_detention", "detention_disallowed", "detention_no_terms")
+    detention_trip = spec.fault in ("unclaimed_detention", "detention_disallowed", "detention_no_terms",
+                                    "late_penalty_over_freight")
     if detention_trip:
         w.voice("reached.wav", arrival, driver["phone"], lang, "reached", seed + 3)
         w.voice("released.wav", release, driver["phone"], lang, "released", seed + 4)
@@ -209,7 +212,7 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
     f = freight(spec)
     contract = sh["contract"]
     detention = 0
-    if spec.fault in ("unclaimed_detention", "detention_disallowed") and contract["detention"]:
+    if spec.fault in ("unclaimed_detention", "detention_disallowed", "late_penalty_over_freight") and contract["detention"]:
         arrival_b = arrival + timedelta(minutes=15)           # latest of voice note and gate-in
         release_b = signed                                      # earliest of POD time, voice note, gate-out
         hours = (release_b - arrival_b).total_seconds() / 3600 - contract["free_time_hours"]
@@ -242,7 +245,7 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
         if spec.fault == "tds_2pct_exempt":
             lines.append(("D1", "TDS @2% u/s 393", total * 2 // 100, None))
             exp.append({"line_ref": "D1", "tag": "TDS_EXEMPT_DECLARED", "verdict": "contest", "contest_amount": total * 2 // 100})
-        elif spec.fault == "tds_wrong_rate_no_declaration":
+        elif spec.fault in ("tds_wrong_rate_no_declaration", "multi_line"):
             lines.append(("D1", "TDS @2% u/s 393", total * 2 // 100, None))
             exp.append({"line_ref": "D1", "tag": "TDS_WRONG_RATE", "verdict": "partial", "contest_amount": total // 100})
         elif cement:
@@ -272,6 +275,24 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
         elif spec.fault == "cross_lr_adjustment":
             lines.append((nxt, "Adj against previous bill", 250000, "4410"))
             exp.append({"line_ref": nxt, "tag": "CROSS_LR_ADJUSTMENT", "verdict": "review", "contest_amount": 0})
+        elif spec.fault in ("hamali_deducted", "multi_line"):  # every contract: the consignee bears hamali
+            amount = 120000 if spec.fault == "hamali_deducted" else 90000
+            lines.append((nxt, "Unloading charges", amount, None))
+            exp.append({"line_ref": nxt, "tag": "HAMALI_UNLOADING", "verdict": "contest", "contest_amount": amount})
+        elif spec.fault == "late_penalty_on_time":  # delivered within the agreed transit days
+            lines.append((nxt, "Late delivery penalty", 200000, None))
+            exp.append({"line_ref": nxt, "tag": "LATE_DELIVERY_PENALTY", "verdict": "contest", "contest_amount": 200000})
+        elif spec.fault == "late_penalty_over_freight":  # genuinely late; liability capped at the freight (s.10(2))
+            penalty = f + 100000
+            lines.append((nxt, "Late delivery penalty", penalty, None))
+            exp.append({"line_ref": nxt, "tag": "LATE_DELIVERY_PENALTY", "verdict": "partial", "contest_amount": penalty - f})
+        elif spec.fault == "neft_charges":
+            lines.append((nxt, "NEFT charges", 5000, None))
+            exp.append({"line_ref": nxt, "tag": "PAYMENT_CHARGES", "verdict": "accept", "contest_amount": 0})
+        if spec.fault == "multi_line":  # a third line, accepted: the one reply covers D1 and D2 only
+            lines.append(("D3", "NEFT charges", 2500, None))
+            exp.append({"line_ref": "D3", "tag": "PAYMENT_CHARGES", "verdict": "accept", "contest_amount": 0})
+            expected["reply_lines"] = ["D1", "D2"]
         if spec.fault == "clean_paid_late_msmed":
             exp.append({"line_ref": "M1", "tag": "MSMED_INTEREST_OMITTED", "verdict": "review", "contest_amount": None})
         expected["deductions"] = exp

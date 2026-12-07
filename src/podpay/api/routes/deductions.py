@@ -3,21 +3,39 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
-from podpay.db.models import Case, CheckResult, ComplianceDoc, Deduction, ReviewItem
+from podpay.db.models import Case, CheckResult, ComplianceDoc, Deduction, Message, ReviewItem
 from podpay.db.session import session_scope
+from podpay.knowledge import get_knowledge
+from podpay.verify import draft_check
 
 router = APIRouter(tags=["deductions"])
 
 
+def _reply_line(s, d: Deduction, k) -> tuple[str | None, str | None]:
+    """The line of the payer reply that covers this deduction, rendered (and that reply's state)."""
+    placeholder = f"{{{{fact:{d.line_ref}.contest_amount}}}}"
+    q = select(Message).where(Message.loop == "deduction", Message.trip_id == d.trip_id).order_by(Message.id.desc())
+    for m in s.scalars(q).all():
+        for line in m.template.splitlines():
+            if placeholder in line:
+                facts = {key: v for key, v in (m.facts or {}).items() if not key.startswith("_")}
+                return draft_check.render(line, facts, k), m.state
+    return None, None
+
+
 @router.get("/deductions")
 def list_deductions() -> list[dict]:
+    k = get_knowledge()
     with session_scope() as s:
         out = []
         for d in s.scalars(select(Deduction).order_by(Deduction.id)).all():
+            reply, reply_state = _reply_line(s, d, k)
             checks = s.scalars(select(CheckResult).where(CheckResult.subject == f"deduction:{d.id}")).all()
             out.append({"id": d.id, "trip_id": d.trip_id, "bill_id": d.bill_id, "line_ref": d.line_ref, "reason": d.reason_text, "amount": d.amount,
                         "tag": d.tag, "confidence": d.tag_confidence, "allowed": d.allowed, "verdict": d.verdict,
                         "contest_amount": d.contest_amount, "rule_ids": d.rule_ids,
+                        "family": k.tag(d.tag).get("family") if d.tag else None, "reply_line": reply,
+                        "reply_state": reply_state,
                         "checks": [{"rule_id": c.rule_id, "outcome": c.outcome, "detail": c.detail} for c in checks]})
         return out
 

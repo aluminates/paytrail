@@ -133,6 +133,12 @@ TRIPS: list[TripSpec] = [
     TripSpec("T28", "fertiliser_co", "Hubballi-Davanagere", "cross_lr_adjustment", _d(11, 9), 3, 3, pay_days=40),
     TripSpec("T29", "fmcg_distributor", "Hubballi-Bengaluru", "unreadable_pod", _d(11, 10), 0, 0),
     TripSpec("T30", "cement_dealer", "Bagalkot-Hubballi", "unreadable_lr", _d(11, 12), 1, 1, pay_days=25),
+    # more deduction types (Task 7)
+    TripSpec("T31", "fmcg_distributor", "Hubballi-Belagavi", "hamali_deducted", _d(11, 14), 3, 2, pay_days=30),
+    TripSpec("T32", "fmcg_distributor", "Hubballi-Bengaluru", "late_penalty_on_time", _d(11, 16), 0, 3, pay_days=31),
+    TripSpec("T33", "fertiliser_co", "Hubballi-Davanagere", "late_penalty_over_freight", _d(11, 17), 1, 0, pay_days=38),
+    TripSpec("T34", "fertiliser_co", "Hubballi-Davanagere", "neft_charges", _d(11, 18), 2, 1, pay_days=39),
+    TripSpec("T35", "cement_dealer", "Bagalkot-Hubballi", "multi_line", _d(11, 19), 3, 2, pay_days=24),
     # bill tailoring: after T20 (TDS despite the declaration) and T17 (detention struck off)
     TripSpec("T36", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(12, 8), 2, 0, pay_days=30,
              extras={"packet": {"must_attach": ["declaration"]}}),

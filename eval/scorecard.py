@@ -51,6 +51,7 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
     truth = json.loads((gold / "truth_index.json").read_text(encoding="utf-8"))
     rows: list[dict[str, Any]] = []
     m: dict[str, Any] = defaultdict(int)
+    by_tag: dict[str, dict[str, int]] = defaultdict(lambda: {"correct": 0, "total": 0})
     misses: list[dict[str, str]] = []
     reading = defaultdict(lambda: {"fields": 0, "correct": 0})
     stamp = {"tp": 0, "fp": 0, "fn": 0, "tn": 0}
@@ -121,8 +122,10 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                 amount_ok = e["contest_amount"] is None or d.contest_amount == e["contest_amount"] or (
                     verdict not in ("contest", "partial") and not e["contest_amount"])
                 m["tags_correct"] += int(tag_ok)
+                by_tag[e["tag"]]["total"] += 1
                 if verdict_ok and amount_ok:
                     m["deductions_correct"] += 1
+                    by_tag[e["tag"]]["correct"] += int(tag_ok)
                     if verdict in ("contest", "partial"):
                         m["contested_correct_paise"] += d.contest_amount
                 else:
@@ -159,6 +162,14 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                 else:
                     miss("follow-up", f"case status {case.status if case else None} (stage {case.stage if case else None}), "
                                       f"expected {exp['case_after_reply']}")
+            if exp.get("reply_lines"):  # one reply for the whole remittance, naming only the contested lines
+                m["replies_scoped_expected"] += 1
+                replies = s.scalars(select(Message).where(Message.trip_id == trip.id, Message.loop == "deduction")).all()
+                named = sorted(ref for ref in deds if replies and f"{{{{fact:{ref}.contest_amount}}}}" in replies[0].template)
+                if len(replies) == 1 and named == exp["reply_lines"]:
+                    m["replies_scoped_correct"] += 1
+                else:
+                    miss("reply", f"{len(replies)} replies naming {named}; expected one naming {exp['reply_lines']}")
             if exp.get("packet") and bill is not None:  # bill tailoring (bill_packet.yaml)
                 m["packets_expected"] += 1
                 bill_msg = s.scalars(select(Message).where(Message.trip_id == trip.id, Message.loop == "bill")).first()
@@ -233,6 +244,7 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
         "msmed_interest_found": pct(m["msmed_found"], m["msmed_expected"]),
         "interest_claims_correct": pct(m["interest_claims_correct"], m["interest_claims_expected"]),
         "follow_up_replies_handled": pct(m["replies_correct"], m["replies_expected"]),
+        "multi_line_replies_scoped": pct(m["replies_scoped_correct"], m["replies_scoped_expected"]),
         "form168_shortfalls_found": pct(m["form168_found"], m["form168_expected"]),
         "form168_false_flags": m["form168_false_flags"],
         "inr_recovered": inr(m["detention_claimed_paise"] + m["contested_correct_paise"]),
@@ -247,7 +259,8 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
     return {"generated": datetime.now().isoformat(timespec="seconds"), "sie_mode": get_settings().sie_mode,
             "llm_mode": get_settings().llm_mode, "knowledge_version": k.version, "summary": summary,
             "reading": {key: pct(v["correct"], v["fields"]) for key, v in sorted(reading.items())},
-            "stamp_detection": stamp, "misses": misses, "trips": rows, "run_report": run}
+            "stamp_detection": stamp, "by_tag": {t: pct(v["correct"], v["total"]) for t, v in sorted(by_tag.items())},
+            "misses": misses, "trips": rows, "run_report": run}
 
 
 def to_markdown(card: dict[str, Any]) -> str:
@@ -256,6 +269,8 @@ def to_markdown(card: dict[str, Any]) -> str:
     lines += [f"| {k.replace('_', ' ')} | {v} |" for k, v in card["summary"].items()]
     lines += ["", "## Reading (field accuracy by document and script)", "", "| Document / script | Correct |", "| --- | --- |"]
     lines += [f"| {k} | {v} |" for k, v in card["reading"].items()]
+    lines += ["", "## Deductions by tag (tag, verdict and amount right)", "", "| Tag | Correct |", "| --- | --- |"]
+    lines += [f"| {t} | {v} |" for t, v in card.get("by_tag", {}).items()]
     lines += ["", f"Stamp detection: {card['stamp_detection']}", "", "## Misses", ""]
     lines += [f"- **{x['trip']}** {x['what']}: {x['detail']}" + (f" (_{x['would_catch']}_)" if x["would_catch"] else "")
               for x in card["misses"]] or ["- none"]

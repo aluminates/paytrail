@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { get, inr, post } from "./api.js";
 
-const TABS = ["Approvals", "Trips", "Deductions", "Reviews", "Scorecard"];
+const TABS = ["Approvals", "Trips", "Deductions", "Deductions demo", "Reviews", "Scorecard"];
 
 export default function App() {
   const [tab, setTab] = useState("Approvals");
@@ -15,6 +15,7 @@ export default function App() {
         {tab === "Approvals" && <Approvals />}
         {tab === "Trips" && <Trips />}
         {tab === "Deductions" && <Deductions />}
+        {tab === "Deductions demo" && <DeductionsDemo />}
         {tab === "Reviews" && <Reviews />}
         {tab === "Scorecard" && <Scorecard />}
       </main>
@@ -143,6 +144,31 @@ function Deductions() {
         </tr>))}</tbody>
     </table>
     </>
+  );
+}
+
+function DeductionsDemo() {
+  const [rows] = useData("/deductions");
+  if (!rows) return null;
+  const families = {};
+  rows.forEach((d) => { (families[d.family || "unclassified"] ||= []).push(d); });
+  return (
+    <section>
+      {Object.entries(families).map(([family, items]) => (
+        <div key={family}>
+          <h4>{family} · {items.length}</h4>
+          {items.map((d) => (
+            <div key={d.id} className="bubble">
+              <div className="meta">trip {d.trip_id} · {d.line_ref} · payer wrote: <b>{d.reason}</b> · {inr(d.amount)}</div>
+              <div>→ tag <b>{d.tag}</b> {d.confidence != null && <span className="muted">({Math.round(d.confidence * 100)}%)</span>}</div>
+              <ul>{d.checks.map((c, i) => <li key={i} className={c.outcome === "fail" ? "contest" : ""}>{c.outcome}: {c.detail}</li>)}</ul>
+              <div>→ verdict <b className={d.verdict}>{d.verdict || d.allowed?.[0]?.verdict}</b>
+                {d.contest_amount > 0 && <> · requested back <b>{inr(d.contest_amount)}</b></>}
+                {d.tag === "MSMED_INTEREST_OMITTED" && <> · interest {inr(d.amount)}</>}</div>
+              {d.reply_line && <div className="gloss">Reply ({d.reply_state}): {d.reply_line}</div>}
+            </div>))}
+        </div>))}
+    </section>
   );
 }
 
