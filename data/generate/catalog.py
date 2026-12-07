@@ -132,6 +132,8 @@ TRIPS: list[TripSpec] = [
     TripSpec("T28", "fertiliser_co", "Hubballi-Davanagere", "cross_lr_adjustment", _d(11, 9), 3, 3, pay_days=40),
     TripSpec("T29", "fmcg_distributor", "Hubballi-Bengaluru", "unreadable_pod", _d(11, 10), 0, 0),
     TripSpec("T30", "cement_dealer", "Bagalkot-Hubballi", "unreadable_lr", _d(11, 12), 1, 1, pay_days=25),
+    # honest miss (known limit)
+    TripSpec("T38", "fmcg_distributor", "Hubballi-Belagavi", "faint_stamp", _d(11, 13), 2, 2, pay_days=34),
 ]
 for i, spec in enumerate(TRIPS):
     spec.lr_no = str(4501 + i)

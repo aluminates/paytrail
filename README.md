@@ -9,9 +9,9 @@ driver or shipper has to reply, and sends **nothing without the owner's approval
 - Loop 2, at billing: a tax-correct freight bill (GST decision tree, detention bracketed by two independent timestamps), with every line linked to evidence.
 - Loop 3, after payment: every deduction is tagged (34 playbook tags), checked, and contested or accepted, with a reply that cites only verified facts and rules.
 
-Status: **draft implementation**. It runs end to end offline. In mock mode the 30-trip gold set
-scores 17/18 deductions correct, 27/27 bills correct and 0 unapproved sends; the one miss is a
-documented honest miss. Live SIE and Claude are wired with the exact SDK call shapes, but have
+Status: **draft implementation**. It runs end to end offline. In mock mode the 31-trip gold set
+scores 18/18 deductions correct, 28/28 bills correct and 0 unapproved sends; the one miss is a
+documented honest miss (T38: a faint stamp the detector misses, so the driver gets a needless retake). Live SIE and Claude are wired with the exact SDK call shapes, but have
 not been run against real keys yet: that is step 2 below.
 
 ---

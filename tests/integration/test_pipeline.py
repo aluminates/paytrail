@@ -87,3 +87,20 @@ def test_api_smoke(env):
     assert client.get("/api/messages").status_code == 200
     bill = client.get("/api/bills").json()[0]
     assert "Freight" in client.get(f"/api/bills/{bill['id']}/html").text
+
+
+def test_kannada_pod_remark_is_translated_and_kept(env):
+    from podpay.db import repositories as repo
+    from podpay.db.models import Deduction, ExtractedField, Trip
+    from podpay.db.session import session_scope
+    from podpay.knowledge import get_knowledge
+
+    _run(env, ["T25"])
+    with session_scope() as s:
+        trip = s.scalars(select(Trip).where(Trip.code == "T25")).one()
+        _, fields = repo.latest_doc(s, trip.id, "pod")
+        assert fields["remark"] == "4 ಚೀಲ ಕಡಿಮೆ" and fields["remark_en"] == "4 bags less"
+        row = s.scalars(select(ExtractedField).where(ExtractedField.name == "remark_en")).one()
+        assert row.model == get_knowledge().model("translate")
+        d = s.scalars(select(Deduction).where(Deduction.trip_id == trip.id)).one()
+        assert d.tag == "SHORTAGE_POD_REMARK" and d.allowed[0]["verdict"] == "accept"

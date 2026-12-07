@@ -200,6 +200,8 @@ class MockBackend:
         for entry in self.truth.values():
             if entry.get("transcript") and entry.get("transcript_en"):
                 self.translations[entry["transcript"].strip()] = entry["transcript_en"]
+            for source, english in (entry.get("translations") or {}).items():  # e.g. a Kannada POD remark
+                self.translations[source.strip()] = english
 
     def reload(self, data_dir: Path) -> None:
         self.__init__(data_dir)
@@ -252,8 +254,8 @@ class MockBackend:
     def detect(self, model: str, image: bytes, labels: list[str], options: dict[str, Any]) -> list[dict[str, Any]]:
         entry = self._entry(image)
         objects = []
-        if entry.get("stamp"):
-            objects.append({"label": labels[0], "score": 0.82, "bbox": [40, 40, 200, 200]})
+        if entry.get("stamp"):  # stamp_score: a faint stamp the detector scores low (the honest miss)
+            objects.append({"label": labels[0], "score": float(entry.get("stamp_score", 0.82)), "bbox": [40, 40, 200, 200]})
         if entry.get("signature"):
             objects.append({"label": labels[1], "score": 0.71, "bbox": [300, 500, 520, 560]})
         return objects

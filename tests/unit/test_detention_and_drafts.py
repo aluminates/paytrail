@@ -52,3 +52,22 @@ def test_draft_checker_rule_status(k):
     assert draft_check.check("{{rule:contract.detention}} {{note:verify}}", {}, k) == []
     text = draft_check.render("{{rule:tds.exemption.transporter}}", {}, k)
     assert "393(4)" in text and "Income-tax Act, 2025" in text
+
+
+def test_kannada_remark_is_classified_from_its_translation():
+    from podpay.verify.pod import classifiable_remark, remark_type, short_qty
+
+    fields = {"remark": "4 ಚೀಲ ಕಡಿಮೆ", "remark_en": "4 bags less"}
+    english = classifiable_remark(fields)
+    assert english == "4 bags less"
+    assert remark_type(english, fields["remark"]) == "short" and short_qty(english, fields["remark"]) == 4
+    assert remark_type("4 ಚೀಲ ಕಡಿಮೆ") == "other"  # untranslated Kannada is not guessed
+
+
+def test_hindi_remark_and_indic_digits_are_read_directly():
+    from podpay.verify.pod import ascii_digits, remark_type, short_qty
+
+    assert ascii_digits("೪ ಚೀಲ, ४ बोरी") == "4 ಚೀಲ, 4 बोरी"
+    assert remark_type("४ बोरी कम") == "short" and short_qty("४ बोरी कम") == 4
+    assert short_qty("bags less", "೧೨ bags short") == 12
+    assert short_qty("short by 2 cartons") == 2

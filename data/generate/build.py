@@ -38,6 +38,9 @@ VOICE = {
 REACHED_TEXT = {"kn": ("Reached. Talupide", "Reached. I have arrived"), "hi": ("Pahunch gaya, reached", "I have reached")}
 
 
+FAINT_STAMP_SCORE = 0.22  # what the detector gives the faint stamp (threshold 0.30)
+
+
 def fmt_date(d) -> str:
     return d.strftime("%d-%m-%Y")
 
@@ -70,12 +73,17 @@ class TripWriter:
         folder.mkdir(parents=True, exist_ok=True)
 
     def photo(self, name: str, at: datetime, sender: str, lines: list[str], caption: str | None = None, *,
-              stamp: str | None = None, signature: bool = False, quality: str = "ok", seed: int = 0) -> None:
-        data = docs.render(lines, stamp=stamp, signature=signature, quality=quality, seed=seed)
+              stamp: str | None = None, signature: bool = False, quality: str = "ok", seed: int = 0,
+              faint_stamp: bool = False, translations: dict[str, str] | None = None) -> None:
+        data = docs.render(lines, stamp=stamp, signature=signature, quality=quality, seed=seed, faint_stamp=faint_stamp)
         (self.folder / name).write_bytes(data)
-        self.truth[hashlib.sha256(data).hexdigest()] = {
-            "file": f"{self.folder.name}/{name}", "ocr_text": "\n".join(lines), "stamp": bool(stamp),
-            "signature": signature, "unreadable": quality == "unreadable"}
+        entry = {"file": f"{self.folder.name}/{name}", "ocr_text": "\n".join(lines), "stamp": bool(stamp),
+                 "signature": signature, "unreadable": quality == "unreadable"}
+        if faint_stamp:
+            entry["stamp_score"] = FAINT_STAMP_SCORE
+        if translations:
+            entry["translations"] = translations  # MADLAD's English for non-English text on the page
+        self.truth[hashlib.sha256(data).hexdigest()] = entry
         self.events.append({"at": at.isoformat(), "from": sender, "type": "image", "file": name, "mime": "image/jpeg",
                             "caption": caption})
 
@@ -140,24 +148,29 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int) -> tuple[dict
     packages = sh["packages"]
     remark = "Received in good condition"
     short_qty = 0
+    remark_en: dict[str, str] = {}
     if spec.fault == "shortage_pod_remark":
         short_qty = 3
         remark = f"Recd {packages - short_qty} cartons, {short_qty} cartons short"
     elif spec.fault == "shortage_remark_kannada":
         short_qty = 4
-        remark = f"{short_qty} ಚೀಲ ಕಡಿಮೆ"  # "4 bags less" in Kannada: the honest miss
+        remark = f"{short_qty} ಚೀಲ ಕಡಿಮೆ"  # Kannada: "4 bags less"; MADLAD translates it before classifying
+        remark_en = {remark: f"{short_qty} bags less"}
     pod_lr = {"lr_mismatch": str(int(spec.lr_no) + 9)}.get(spec.fault, spec.lr_no)
     pod_args = dict(op=OPERATOR, sh=sh, lr_no=pod_lr, received_date=fmt_date(signed.date()),
                     received_time=signed.strftime("%H:%M"), receiver="Manjunath", packages=packages - short_qty, remark=remark)
-    if spec.fault == "pod_missing_stamp":
-        w.photo("pod_1_no_stamp.jpg", release + timedelta(minutes=5), driver["phone"], docs.pod_lines(**pod_args),
-                caption=f"POD LR {spec.lr_no}", stamp=None, signature=True, seed=seed + 6)
+    if spec.fault in ("pod_missing_stamp", "faint_stamp"):
+        faint = spec.fault == "faint_stamp"  # a real stamp the detector scores below threshold: needless retake
+        w.photo("pod_1_faint_stamp.jpg" if faint else "pod_1_no_stamp.jpg", release + timedelta(minutes=5),
+                driver["phone"], docs.pod_lines(**pod_args), caption=f"POD LR {spec.lr_no}",
+                stamp=sh["consignee"] if faint else None, signature=True, seed=seed + 6, faint_stamp=faint)
         w.photo("pod_2_retake.jpg", release + timedelta(minutes=35), driver["phone"], docs.pod_lines(**pod_args),
                 caption=f"POD LR {spec.lr_no} stamped", stamp=sh["consignee"], signature=True, seed=seed + 7)
     else:
         quality = "unreadable" if spec.fault == "unreadable_pod" else "ok"
         w.photo("pod.jpg", release + timedelta(minutes=5), driver["phone"], docs.pod_lines(**pod_args),
-                caption=f"POD LR {spec.lr_no}", stamp=sh["consignee"], signature=True, quality=quality, seed=seed + 8)
+                caption=f"POD LR {spec.lr_no}", stamp=sh["consignee"], signature=True, quality=quality, seed=seed + 8,
+                translations=remark_en)
     delivered_kg = sh["kg"]
     if spec.fault == "cement_shortage_within_tolerance":
         delivered_kg = sh["kg"] - 50
@@ -185,6 +198,7 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int) -> tuple[dict
     expected: dict = {"trip": spec.code, "lr_no": spec.lr_no, "shipper": spec.shipper, "fault": spec.fault,
                       "pod": {"pod_missing_stamp": "retake_then_pass", "lr_mismatch": "review",
                               "unreadable_pod": "review"}.get(spec.fault, "pass"),
+                      "live_note": None,
                       "review_reasons": {"lr_mismatch": ["lr_mismatch"], "unreadable_pod": ["low_confidence"],
                                          "unreadable_lr": ["low_confidence"], "detention_no_terms": ["detention_goodwill"],
                                          "cross_lr_adjustment": ["deduction_review"],
@@ -221,9 +235,9 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int) -> tuple[dict
             lines.append((nxt, f"Shortage {short_qty} {unit}", amount, None))
             exp.append({"line_ref": nxt, "tag": "SHORTAGE_POD_REMARK", "verdict": "accept", "contest_amount": 0})
             if spec.fault == "shortage_remark_kannada":
-                expected["honest_miss"] = ("The POD remark is in Kannada ('4 bags less'). The remark classifier only knows "
-                                           "English/Hindi words, so the line goes to review instead of accept. Fix: send "
-                                           "non-English remarks through MADLAD (SIE translate) before classifying.")
+                expected["live_note"] = ("The Kannada remark is translated by MADLAD (SIE) before it is classified. In "
+                                         "mock mode the translation comes from the answer key; in live mode the verdict "
+                                         "depends on MADLAD reading '4 ಚೀಲ ಕಡಿಮೆ' as '4 bags less'.")
         elif spec.fault == "cement_shortage_within_tolerance":
             amount = 50 * (sh["invoice_value"] // sh["kg"])
             lines.append((nxt, "Shortage 50 kg", amount, None))
@@ -248,6 +262,11 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int) -> tuple[dict
             w.text(pay_at + timedelta(days=4, hours=1), sh["contact_phone"], text)
             expected["case_after_reply"] = after
 
+    if spec.fault == "faint_stamp":
+        expected["honest_miss"] = ("The POD carries a real but faint, smudged stamp. The stamp detector (grounding-dino) "
+                                   "scores it below the threshold, so the driver gets a needless retake request. The "
+                                   "owner sees the photo before approving; the retake then passes and the bill is "
+                                   "correct. Fix: a second detector or a human look for scores just under the threshold.")
     w.close(expected)
     booking = {"code": spec.code, "lr_no": spec.lr_no, "vehicle_no": vehicle, "driver_phone": driver["phone"],
                "shipper": spec.shipper, "route": spec.route, "distance_km": km, "goods": sh["goods"],

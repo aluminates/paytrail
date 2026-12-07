@@ -10,12 +10,13 @@ def test_gold_scorecard(env):
     replay(None, approve=True, gold=env["gold"])
     card = score(env["gold"], None)
     s = card["summary"]
-    assert s["bills_correct"].startswith("27/27")
+    assert s["bills_correct"].startswith("28/28")
     assert s["pod_issues_caught_at_delivery"].startswith("3/3")
     assert s["routed_to_human_review"].startswith("7/7")
-    assert s["deductions_correctly_judged"].startswith("17/18")  # T25 is the documented honest miss
+    assert s["deductions_correctly_judged"].startswith("18/18")  # T25: Kannada remark translated first
     assert s["follow_up_replies_handled"].startswith("4/4")
     assert s["unapproved_sends"] == 0
     assert s["unverifiable_numbers_in_sent_drafts"] == 0
     assert s["inr_wrongly_contested"] == "₹0"
-    assert [m["trip"] for m in card["misses"]] == ["T25"]
+    assert s["needless_retake_requests"] == 1
+    assert [(m["trip"], m["what"]) for m in card["misses"]] == [("T38", "pod")]  # the faint-stamp honest miss

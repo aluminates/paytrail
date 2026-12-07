@@ -75,6 +75,10 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                     m["pod_issues_caught"] += 1
                 else:
                     miss("pod", "stamp fault not caught or retake not verified", "verify.pod stamp check")
+            elif exp["pod"] == "pass" and pod_msgs:
+                m["needless_retakes"] += 1
+                miss("pod", "retake requested for a POD that was fine",
+                     "honest miss (see expected.yaml)" if exp.get("honest_miss") else "read.stamp threshold")
             reviews = s.scalars(select(ReviewItem).where(ReviewItem.trip_id == trip.id)).all()
             reasons = {r.reason for r in reviews}
             for reason in exp["review_reasons"]:
@@ -142,6 +146,8 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                                       f"expected {exp['case_after_reply']}")
             if exp.get("honest_miss"):
                 row["honest_miss"] = exp["honest_miss"]
+            if exp.get("live_note"):
+                row["live_note"] = exp["live_note"]
             rows.append(row)
 
         # --- reading quality (meaningful in SIE live mode)
@@ -176,6 +182,7 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
         "deductions_correctly_judged": pct(m["deductions_correct"], m["deductions_expected"]),
         "deduction_tags_correct": pct(m["tags_correct"], m["deductions_expected"]),
         "pod_issues_caught_at_delivery": pct(m["pod_issues_caught"], m["pod_issues_expected"]),
+        "needless_retake_requests": m["needless_retakes"],
         "routed_to_human_review": pct(m["review_routed"], m["review_expected"]),
         "bills_correct": pct(m["bills_correct"], m["bills_expected"]),
         "msmed_interest_found": pct(m["msmed_found"], m["msmed_expected"]),
@@ -207,6 +214,9 @@ def to_markdown(card: dict[str, Any]) -> str:
     honest = [r for r in card["trips"] if r.get("honest_miss")]
     if honest:
         lines += ["", "## Honest misses (known limits)", ""] + [f"- **{r['trip']}**: {r['honest_miss']}" for r in honest]
+    notes = [r for r in card["trips"] if r.get("live_note")]
+    if notes:
+        lines += ["", "## Depends on live model quality", ""] + [f"- **{r['trip']}**: {r['live_note']}" for r in notes]
     rr = card["run_report"]
     lines += ["", "## Cost and latency", "",
               f"- SIE: {rr['sie']['total_calls']} calls ({rr['sie']['failed']} failed), {rr['sie']['seconds']} s, "

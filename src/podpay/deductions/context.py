@@ -13,7 +13,7 @@ from podpay.domain import clock
 from podpay.domain.dates import parse_date, parse_datetime, parse_int
 from podpay.knowledge import Knowledge
 from podpay.verify.engine import DeductionContext
-from podpay.verify.pod import remark_type, short_qty
+from podpay.verify.pod import classifiable_remark, remark_type, short_qty
 from podpay.verify.tds import tax_year
 
 
@@ -34,12 +34,14 @@ def build(session: Session, deduction: Deduction, k: Knowledge) -> DeductionCont
 
     pod_doc, pod_fields = repo.latest_doc(session, trip.id, "pod") if trip else (None, {})
     remark = pod_fields.get("remark")
+    english = classifiable_remark(pod_fields)
     t = k.models["thresholds"]
     pod = {}
     if pod_doc:
         pod = {"stamp": (pod_doc.stamp_score or 0) >= t["min_stamp_score"],
                "signature": (pod_doc.signature_score or 0) >= t["min_signature_score"],
-               "remark": remark, "remark_type": remark_type(remark), "short_qty": short_qty(remark),
+               "remark": remark, "remark_en": english, "remark_type": remark_type(english, remark),
+               "short_qty": short_qty(english, remark),
                "ocr_confidence": pod_doc.ocr_confidence, "received_date": parse_date(pod_fields.get("received_date")),
                "lr_no": pod_fields.get("lr_no")}
 

@@ -4,7 +4,7 @@ or speech -> English -> intent for a voice note. Returns fields with confidence;
 from __future__ import annotations
 
 from podpay.domain.enums import DocType
-from podpay.domain.models import ReadResult
+from podpay.domain.models import Field, ReadResult
 from podpay.read.decide import classify
 from podpay.read.extract import extract_fields
 from podpay.read.ocr import read_image
@@ -62,6 +62,13 @@ def read_photo(gateway: SIEGateway, data: bytes, hint: DocType | None = None) ->
             result.stamp_score, result.signature_score = stamp_and_signature(gateway, data)
         except SIECallFailed as error:
             result.problems.append(f"stamp check failed: {error}")
+        remark = result.get("remark")
+        if remark and not remark.isascii():  # Kannada/Hindi remark: classify the MADLAD English, keep the original
+            try:
+                result.fields["remark_en"] = Field("remark_en", gateway.translate(remark, "en"),
+                                                   model=gateway.k.model("translate"))
+            except SIECallFailed as error:
+                result.problems.append(f"remark translation failed: {error}")
     return result
 
 
