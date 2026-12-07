@@ -100,6 +100,13 @@ make live-one-azure           # trip T20 end to end with the OpenAI model (SIE m
 ```
 A 404 means the base URL doesn't end in `/openai/v1/` or the deployment name is wrong; a 401 means
 the key or Entra ID login is wrong.
+
+**First Foundry run (Claude):**
+1. In `.env`: `LLM_PROVIDER=foundry`, `ANTHROPIC_FOUNDRY_RESOURCE` (name only) or `ANTHROPIC_FOUNDRY_BASE_URL=https://<resource>.services.ai.azure.com/anthropic`, the key (or `az login`), and `CLAUDE_DEPLOYMENT=<your deployment name>`.
+2. `make smoke-llm ARGS=--check`: no network; prints exactly what is missing.
+3. `make smoke-llm`: one tool call. 401 = wrong key, 403 = wrong resource or no access, 404 = deployment name not found (`model` is the deployment name); request ids are printed.
+4. `make live-one`: trip T20 with Claude live and SIE mocked; read `runs/<ts>/scorecard.md` and the agent log.
+5. `make live-trips`: four trips with SIE and Claude live.
 The model id and limits (`max_steps`, `max_revisions`) are in `knowledge/agents.yaml`. The
 default is `claude-sonnet-5-5`; `CLAUDE_DEPLOYMENT` overrides it. Errors log the Foundry
 `request-id` / `apim-request-id` headers for support tickets.

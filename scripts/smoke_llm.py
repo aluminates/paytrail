@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 os.environ["LLM_MODE"] = "live"
 
-from podpay.agents.llm import check_config, make_llm, model_name  # noqa: E402
+from podpay.agents.llm import check_config, make_llm, model_name, request_ids  # noqa: E402
 from podpay.settings import get_settings  # noqa: E402
 
 
@@ -45,11 +45,16 @@ def main() -> None:
     tool = {"name": "submit_answer", "description": "Submit the answer.",
             "input_schema": {"type": "object", "properties": {"template": {"type": "string"}}, "required": ["template"]}}
     started = time.perf_counter()
-    response = llm.create(
-        "You write WhatsApp messages with placeholders only. Never type digits; use {{fact:<key>}}.",
-        [tool],
-        [{"role": "user", "content": "Ask the driver, in Kannada, to get LR {{fact:lr_no}} stamped. Call submit_answer."}],
-    )
+    try:
+        response = llm.create(
+            "You write WhatsApp messages with placeholders only. Never type digits; use {{fact:<key>}}.",
+            [tool],
+            [{"role": "user", "content": "Ask the driver, in Kannada, to get LR {{fact:lr_no}} stamped. Call submit_answer."}],
+        )
+    except Exception as error:  # 401/403/404 carry a hint; every failure prints the provider request ids
+        print(f"call failed: {error}")
+        print(f"request ids: {request_ids(error.__cause__ or error)}")
+        sys.exit(1)
     seconds = time.perf_counter() - started
     print(f"deployment/model requested: {llm.model}; served: {response.model}; stop: {response.stop_reason}; "
           f"{seconds:.1f}s; tokens {response.input_tokens} in / {response.output_tokens} out")

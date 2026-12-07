@@ -85,6 +85,24 @@ def model_name(s=None) -> str:
     return s.claude_deployment or str(get_knowledge().agents["model"])
 
 
+FOUNDRY_BASE_URL = re.compile(r"^https://[a-z0-9][a-z0-9-]*\.services\.ai\.azure\.com/anthropic/?$")
+RESOURCE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+STATUS_HINTS = {
+    "foundry": {401: "wrong key: check ANTHROPIC_FOUNDRY_API_KEY belongs to this resource (or your Entra ID login: az login)",
+                403: "wrong resource or no access: check the resource name and that your key/identity has a role on it",
+                404: "deployment name not found: the model parameter is the deployment name; check CLAUDE_DEPLOYMENT "
+                     "and the resource / base URL"},
+    "anthropic": {401: "wrong key: check ANTHROPIC_API_KEY", 403: "the key has no access to this model",
+                  404: "model not found: check the model id in knowledge/agents.yaml"},
+    "azure_openai": {404: "check base_url ends with /openai/v1/ and the deployment name",
+                     401: "check the key / Entra ID", 403: "check the key / Entra ID"},
+}
+
+
+def status_hint(provider: str, status: int | None) -> str | None:
+    return STATUS_HINTS.get(provider, {}).get(status or 0)
+
+
 def request_ids(error: Exception) -> str:
     headers = getattr(getattr(error, "response", None), "headers", None) or {}
     found = [f"{h}={headers[h]}" for h in REQUEST_ID_HEADERS if h in headers]
@@ -98,6 +116,7 @@ class AnthropicLLM:
         else:
             self.provider = "injected"
         self.client = client
+        self.kind = get_settings().llm_provider  # anthropic | foundry: picks the 401/403/404 hint
         self.model = model_name()
         self.cfg = get_knowledge().agents
 
@@ -120,6 +139,9 @@ class AnthropicLLM:
                 time.sleep(2 * (attempt + 1))
             except anthropic.APIStatusError as error:
                 log.error("Claude call rejected (%s): %s [%s]", self.provider, error, request_ids(error))
+                hint = status_hint(self.kind, error.status_code)
+                if hint:
+                    raise RuntimeError(f"{error.status_code} from {self.provider}: {hint} [{request_ids(error)}]") from error
                 raise
         content = []
         for block in response.content:
@@ -133,8 +155,6 @@ class AnthropicLLM:
 
 
 AZURE_OPENAI_HOSTS = (".openai.azure.com", ".services.ai.azure.com")
-HINTS = {404: "check base_url ends with /openai/v1/ and the deployment name",
-         401: "check the key / Entra ID", 403: "check the key / Entra ID"}
 NUDGE = re.compile(r"^Call (\S+) now\.$")
 MAX_REPAIRS_PER_RUN = 3  # malformed tool arguments: repair turns allowed in one agent run
 
@@ -192,8 +212,25 @@ def check_config(s=None) -> list[str]:
             except ImportError:
                 problems.append("no AZURE_OPENAI_API_KEY and azure-identity is not installed (pip install -e \".[azure]\")")
     elif s.llm_provider == "foundry":
-        if not (s.anthropic_foundry_resource or s.anthropic_foundry_base_url):
+        if s.anthropic_foundry_base_url:
+            if not FOUNDRY_BASE_URL.match(s.anthropic_foundry_base_url.strip()):
+                problems.append("ANTHROPIC_FOUNDRY_BASE_URL must look like https://<resource>.services.ai.azure.com/anthropic "
+                                f"(got {s.anthropic_foundry_base_url!r})")
+        elif s.anthropic_foundry_resource:
+            if not RESOURCE_NAME.match(s.anthropic_foundry_resource.strip()):
+                problems.append("ANTHROPIC_FOUNDRY_RESOURCE must be the resource name only (lowercase letters, digits, "
+                                f"hyphens), not a URL (got {s.anthropic_foundry_resource!r})")
+        else:
             problems.append("ANTHROPIC_FOUNDRY_RESOURCE or ANTHROPIC_FOUNDRY_BASE_URL is empty")
+        if not s.anthropic_foundry_api_key:
+            try:
+                import azure.identity  # noqa: F401
+            except ImportError:
+                problems.append("no ANTHROPIC_FOUNDRY_API_KEY and azure-identity is not installed "
+                                "(set the key, or pip install -e \".[azure]\" and az login for Entra ID)")
+        if not s.claude_deployment:
+            problems.append("CLAUDE_DEPLOYMENT is empty: on Foundry the model parameter is your deployment name "
+                            f"(otherwise {model_name(s)!r} from knowledge/agents.yaml is sent)")
     elif s.llm_provider == "anthropic":
         if not s.anthropic_api_key:
             problems.append("ANTHROPIC_API_KEY is empty")
@@ -301,10 +338,10 @@ class AzureOpenAILLM:
                 log.error("OpenAI call rejected (%s): %s [%s]", self.provider, error, request_ids(error))
                 raise
             except openai.APIStatusError as error:
-                hint = HINTS.get(error.status_code)
+                hint = status_hint("azure_openai", error.status_code)
                 log.error("OpenAI call rejected (%s): %s [%s]", self.provider, error, request_ids(error))
                 if hint:
-                    raise RuntimeError(f"{error.status_code} from {self.provider}: {hint}") from error
+                    raise RuntimeError(f"{error.status_code} from {self.provider}: {hint} [{request_ids(error)}]") from error
                 raise
         raise RuntimeError("unreachable")
 

@@ -1,7 +1,7 @@
 # POD-to-Payment. Windows: run the commands after each target by hand, with .venv\Scripts\python.
 PY ?= .venv/bin/python
 
-.PHONY: install data seed test validate sim scorecard scorecard-fcm live-one-azure api worker dashboard dashboard-build smoke-sie smoke-llm live-read live-trips live-all up down reset
+.PHONY: install data seed test validate sim scorecard scorecard-fcm live-one live-one-azure api worker dashboard dashboard-build smoke-sie smoke-llm live-read live-trips live-all up down reset
 
 install:            ## create the venv and install (needs uv: https://docs.astral.sh/uv/)
 	uv venv .venv && uv pip install --python $(PY) -e ".[dev]"
@@ -51,6 +51,9 @@ live-read: data     ## SIE live, Claude mocked: measures reading quality on 4 tr
 
 live-trips: data    ## SIE + Claude live on 4 trips (retake, detention, TDS, shortage)
 	SIE_MODE=live LLM_MODE=live $(PY) -m eval.scorecard --trips T11 T16 T20 T24
+
+live-one: data      ## one trip (T20) with Claude live (LLM_PROVIDER from .env: anthropic or foundry), SIE mocked
+	LLM_MODE=live SIE_MODE=mock $(PY) -m eval.scorecard --trips T20
 
 live-one-azure: data ## one trip (T20) with an OpenAI model on Azure (AZURE_OPENAI_*), SIE mocked
 	LLM_PROVIDER=azure_openai LLM_MODE=live SIE_MODE=mock $(PY) -m eval.scorecard --trips T20
