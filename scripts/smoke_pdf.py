@@ -14,10 +14,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 
-from podpay.deductions.form168 import parse  # noqa: E402
-from podpay.read.pipeline import read_photo  # noqa: E402
-from podpay.read.sie_client import flush_calls, get_gateway  # noqa: E402
-from podpay.settings import get_settings  # noqa: E402
+from paytrail.deductions.form168 import parse  # noqa: E402
+from paytrail.read.pipeline import read_photo  # noqa: E402
+from paytrail.read.sie_client import flush_calls, get_gateway  # noqa: E402
+from paytrail.settings import get_settings  # noqa: E402
 
 
 def main() -> None:

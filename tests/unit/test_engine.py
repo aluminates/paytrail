@@ -2,10 +2,10 @@ from datetime import date
 
 import pytest
 
-from podpay.deductions.remittance import parse
-from podpay.domain.enums import Verdict
-from podpay.verify import engine
-from podpay.verify.engine import DeductionContext
+from paytrail.deductions.remittance import parse
+from paytrail.domain.enums import Verdict
+from paytrail.verify import engine
+from paytrail.verify.engine import DeductionContext
 
 PAN = "AHKPR4821L"
 DECL = {"tax_year": "2026-27", "signed_date": date(2026, 4, 2), "sent_date": date(2026, 4, 3), "pan": PAN}
@@ -62,7 +62,7 @@ def test_cross_lr_always_wins(k):
 def test_late_delivery_cap(k):
     from datetime import datetime
 
-    from podpay.domain.clock import IST
+    from paytrail.domain.clock import IST
 
     trip = {"dispatched_at": datetime(2026, 11, 1, 9, tzinfo=IST), "delivered_at": datetime(2026, 11, 6, 9, tzinfo=IST),
             "distance_km": 150, "eway_generated_at": datetime(2026, 11, 1, 8, tzinfo=IST)}
@@ -89,8 +89,8 @@ def test_remittance_parser():
 
 def test_remittance_pdf_with_a_text_layer_is_read_without_ocr(k):
     from data.generate.pdf import text_pdf
-    from podpay.deductions.remittance import parse as parse_remittance
-    from podpay.read.pipeline import read_photo
+    from paytrail.deductions.remittance import parse as parse_remittance
+    from paytrail.read.pipeline import read_photo
 
     class NoOcr:  # a gateway that fails if SIE is called
         def __init__(self, k):
@@ -115,7 +115,7 @@ def test_remittance_pdf_with_a_text_layer_is_read_without_ocr(k):
 
 def test_payer_shorthand_is_expanded_before_decide_reads_it(k):
     """Live Decide scores 'TDS @2% u/s 393' below the threshold; the expanded words clear it."""
-    from podpay.deductions.classify import tag_line
+    from paytrail.deductions.classify import tag_line
 
     seen = []
 

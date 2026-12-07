@@ -7,13 +7,16 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
-from podpay.db.models import ComplianceDoc, Contract, Driver, Evidence, Operator, Payment, Shipper, Trip, Vehicle
-from podpay.db.session import init_db, session_scope
+from paytrail.db.models import ComplianceDoc, Contract, Driver, Evidence, Operator, Payment, Shipper, Trip, Vehicle
+from paytrail.db.session import init_db, session_scope
+from paytrail.settings import get_settings
 
 
 def load(seed_path: Path, reset: bool = True) -> dict:
     seed = json.loads(seed_path.read_text(encoding="utf-8"))
     init_db(drop=reset)
+    if reset:  # the mock WhatsApp log belongs to this database's conversations
+        (get_settings().runs_dir / "whatsapp_outbox.jsonl").unlink(missing_ok=True)
     with session_scope() as s:
         op = seed["operator"]
         operator = Operator(name=op["name"], pan=op["pan"], gstin=op["gstin"], gta_registered=op["gta_registered"],

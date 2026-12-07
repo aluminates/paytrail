@@ -25,13 +25,13 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT))
 os.environ["SIE_MODE"] = "live"
 
-from podpay.knowledge import get_knowledge  # noqa: E402
-from podpay.read import decide, guard, pii  # noqa: E402
-from podpay.read.extract import extract_fields  # noqa: E402
-from podpay.read.ocr import read_image  # noqa: E402
-from podpay.read.sie_client import flush_calls, get_gateway  # noqa: E402
-from podpay.read.stamp import stamp_and_signature  # noqa: E402
-from podpay.settings import get_settings  # noqa: E402
+from paytrail.knowledge import get_knowledge  # noqa: E402
+from paytrail.read import decide, guard, pii  # noqa: E402
+from paytrail.read.extract import extract_fields  # noqa: E402
+from paytrail.read.ocr import read_image  # noqa: E402
+from paytrail.read.sie_client import flush_calls, get_gateway  # noqa: E402
+from paytrail.read.stamp import stamp_and_signature  # noqa: E402
+from paytrail.settings import get_settings  # noqa: E402
 
 KANNADA_FONTS = ["/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf",
                  "/usr/share/fonts/noto/NotoSansKannada-Regular.ttf", "/Library/Fonts/NotoSansKannada-Regular.ttf",

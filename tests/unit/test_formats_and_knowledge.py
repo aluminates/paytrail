@@ -1,9 +1,9 @@
 import subprocess
 import sys
 
-from podpay.settings import ROOT
-from podpay.verify import formats
-from podpay.verify.engine import HANDLERS
+from paytrail.settings import ROOT
+from paytrail.verify import formats
+from paytrail.verify.engine import HANDLERS
 
 
 def test_gstin_checksum(k):

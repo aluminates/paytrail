@@ -85,6 +85,15 @@ def ewb_lines(sh: dict, ewb: str, generated: str, valid: str, invoice_no: str, v
             f"Vehicle No: {vehicle}", f"Trans Doc No: {lr_no}", f"Approx Distance: {km} km"]
 
 
+def invoice_lines(sh: dict, invoice_no: str, date_text: str, goods: str, packages: int, value: int) -> list[str]:
+    """The shipper's tax invoice that travels with the goods (value in paise)."""
+    def rs(p: int) -> str:
+        return f"{p // 100:,}"
+    return ["TAX INVOICE", sh["name"], f"Invoice No: {invoice_no}", f"Invoice Date: {date_text}",
+            f"Seller GSTIN: {sh['gstin']}", f"Buyer: {sh['consignee']}", f"Goods: {goods}", f"Quantity: {packages}",
+            f"Rate: {rs(value // packages)}", f"Total Value: {rs(value)}"]
+
+
 def gate_pass_lines(sh: dict, vehicle: str, gate_in: str, gate_out: str) -> list[str]:
     return ["GATE PASS", sh["consignee"], f"Vehicle No: {vehicle}", f"Gate In: {gate_in}", f"Gate Out: {gate_out}"]
 

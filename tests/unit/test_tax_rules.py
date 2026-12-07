@@ -1,9 +1,9 @@
 from datetime import date, datetime
 
-from podpay.billing.gst_tree import decide
-from podpay.domain.enums import TaxMode
-from podpay.verify import msmed, tds
-from podpay.verify.eway import expiry, valid_days
+from paytrail.billing.gst_tree import decide
+from paytrail.domain.enums import TaxMode
+from paytrail.verify import msmed, tds
+from paytrail.verify.eway import expiry, valid_days
 
 PAN = "AHKPR4821L"
 
@@ -76,7 +76,7 @@ def test_eway_validity(k):
 def test_quarters_and_form140_due_dates(k):
     from datetime import date
 
-    from podpay.verify.tds import quarter_of, statement_due_date
+    from paytrail.verify.tds import quarter_of, statement_due_date
 
     assert quarter_of(date(2026, 12, 3)) == ("2026-27", "Q3") and quarter_of(date(2027, 2, 10)) == ("2026-27", "Q4")
     assert statement_due_date("2026-27", "Q1", k) == date(2026, 7, 31)
@@ -85,7 +85,7 @@ def test_quarters_and_form140_due_dates(k):
 
 
 def test_form168_parser_reads_csv_and_pipes():
-    from podpay.deductions.form168 import parse
+    from paytrail.deductions.form168 import parse
 
     csv_text = ("FORM 168 - ANNUAL TAX STATEMENT\n"
                 "Deductor TAN,Deductor Name,Section,Payment Date,Amount Paid,Tax Deducted,Quarter\n"
@@ -99,14 +99,14 @@ def test_form168_parser_reads_csv_and_pipes():
 
 
 def test_form168_unknown_layout_is_not_guessed():
-    from podpay.deductions.form168 import parse
+    from paytrail.deductions.form168 import parse
 
     parsed = parse("Annual statement\nDharwad Cement Traders paid 225 in November")
     assert not parsed.rows and "layout not recognised" in parsed.problems[0]
 
 
 def test_gst_split_intra_and_inter_state(k):
-    from podpay.verify.gst import split
+    from paytrail.verify.gst import split
 
     ka, ka2, mh = "29AAFFB1234C1Z5", "29AABCM4821K1ZU", "27AABCS9876D1Z2"
     pos, heads = split(0.18, 5_000_000, ka, ka2, "27", k)  # registered: the recipient's state, not the loading point
@@ -120,7 +120,7 @@ def test_gst_split_intra_and_inter_state(k):
 
 
 def test_annexure_v_window(k):
-    from podpay.verify.gst import fcm_option_valid
+    from paytrail.verify.gst import fcm_option_valid
 
     assert fcm_option_valid("FCM18", date(2026, 2, 15), "2026-27", date(2026, 11, 2), k)[0]
     assert fcm_option_valid("FCM18", date(2026, 2, 15), "2026-27", date(2027, 6, 1), k)[0]  # continues next year
@@ -131,7 +131,7 @@ def test_annexure_v_window(k):
 def test_tds_on_gst_partial_excludes_gst(k):
     from datetime import date as d
 
-    from podpay.verify import engine
+    from paytrail.verify import engine
 
     ctx = engine.DeductionContext(reason_text="TDS @2% u/s 393", amount=118_000, payment_date=d(2026, 12, 1),
                                   today=d(2026, 12, 1), lr_no="7103",
@@ -156,7 +156,7 @@ def test_msmed_interest_statement(k):
 
 
 def test_followup_drafts_never_mention_odr():
-    from podpay.agents.followup import ODR
+    from paytrail.agents.followup import ODR
 
     assert ODR.search("we will file on the MSME ODR portal") and ODR.search("{{rule:msmed.recovery}}")
     assert not ODR.search("Under {{rule:msmed.interest}} interest of {{fact:interest}} is payable")

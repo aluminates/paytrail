@@ -9,8 +9,8 @@ import certifi
 import pytest
 from pydantic import ValidationError
 
-from podpay import tls
-from podpay.settings import ROOT, Settings
+from paytrail import tls
+from paytrail.settings import ROOT, Settings
 
 
 def settings(**kw) -> Settings:
@@ -51,7 +51,7 @@ def fake_ctx(monkeypatch):
 
 
 def test_sie_gets_a_verifying_client_with_its_base_url(fake_ctx, monkeypatch):
-    from podpay.read import sie_client
+    from paytrail.read import sie_client
 
     s = settings(sie_mode="live", sie_api_key="k", tls_trust="system", sie_timeout_s=42)
     monkeypatch.setattr(sie_client, "get_settings", lambda: s)
@@ -64,7 +64,7 @@ def test_sie_gets_a_verifying_client_with_its_base_url(fake_ctx, monkeypatch):
 
 @pytest.mark.parametrize("provider", ["azure_openai", "foundry", "anthropic"])
 def test_llm_clients_use_the_verifying_client(fake_ctx, provider):
-    from podpay.agents.llm import build_azure_openai_client, build_client
+    from paytrail.agents.llm import build_azure_openai_client, build_client
 
     s = settings(tls_trust="bundle", llm_provider=provider, anthropic_api_key="k", anthropic_foundry_api_key="k",
                  anthropic_foundry_resource="my-res", azure_openai_api_key="k", azure_openai_deployment="gpt",

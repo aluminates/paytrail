@@ -10,12 +10,12 @@ import pytest
 
 
 def _reset_caches() -> None:
-    from podpay.channel import provider
-    from podpay.db import session
-    from podpay.knowledge import loader
-    from podpay.read import sie_client
-    from podpay.settings import reset_settings_cache
-    from podpay.storage import media
+    from paytrail.channel import provider
+    from paytrail.db import session
+    from paytrail.knowledge import loader
+    from paytrail.read import sie_client
+    from paytrail.settings import reset_settings_cache
+    from paytrail.storage import media
 
     reset_settings_cache()
     session.reset_engine()
@@ -49,7 +49,7 @@ def env(tmp_path, gold_dir, monkeypatch):
     for key in ("SIE_API_KEY", "SIE_BASE_URL", "ANTHROPIC_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     _reset_caches()
-    from podpay.domain import clock
+    from paytrail.domain import clock
 
     clock.set_now(None)
     yield {"gold": gold_dir / "gold", "seed": gold_dir / "seed" / "seed.json", "tmp": tmp_path,
@@ -60,7 +60,7 @@ def env(tmp_path, gold_dir, monkeypatch):
 
 @pytest.fixture()
 def k():
-    from podpay.knowledge import get_knowledge
+    from paytrail.knowledge import get_knowledge
 
     return get_knowledge()
 

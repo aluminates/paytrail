@@ -1,11 +1,11 @@
-# POD-to-Payment: project context for Claude Code
+# Paytrail: project context for Claude Code
 
 Read this first. It covers what the project is, every decision made so far, what the code does
 today, and what comes next. As of 7 Dec 2026.
 
 ## 1. The project in one paragraph
 
-POD-to-Payment is a WhatsApp-first receivables agent for India's small truck operators (1–10
+Paytrail is a WhatsApp-first receivables agent for India's small truck operators (1–10
 trucks), built for Superlinked's **Infer-a-thon, Track 1** ("Agentic Businesses in India":
 relationship-driven deals, credit terms, WhatsApp/phone follow-ups, multilingual documents,
 manual workflows). It does three jobs. It checks the proof of delivery (POD) the moment the driver
@@ -139,7 +139,7 @@ knowledge/          THE source of truth: rules/*.yaml (54 rules), playbooks/dedu
                     extraction.yaml (fields/labels per doc type), sie_models.yaml (one line per model), agents.yaml
                     (Claude model, limits), context/*.md (legal_brief, glossary, domain, landscape), sources.yaml,
                     gaps.md, validate.py
-src/podpay/
+src/paytrail/
   settings.py       env switches: SIE_MODE, LLM_MODE, DATABASE_URL, INLINE_JOBS, WHATSAPP_PROVIDER, TLS_TRUST ...
   tls.py            which roots to trust for SIE/LLM HTTPS (certifi | system | bundle); never disables verification
   channel/          webhook.py (dedupe, media by sha256, link to trip), mock_whatsapp.py, whatsapp_cloud.py
@@ -160,7 +160,8 @@ src/podpay/
   outbox/           outbox.py (check → guard → English gloss → await approval → exactly-once send), approval.py
   observability/    JSON logs, spans, run_report.py
   api/              FastAPI: /webhook/mock, /webhook/whatsapp, /api/* (trips, bills, deductions, messages, reviews, scorecard)
-dashboard/          React + Vite (WhatsApp-style approvals, trips, deductions, reviews, scorecard)
+dashboard/          React + Vite owner workspace: Overview, Trips, trip story, Billing, Recovery, Approvals + mock WhatsApp phone;
+                    labels from knowledge/labels.yaml; API in api/routes/workspace.py (/api/overview, /trips/{id}/story, /whatsapp, submit)
 data/generate/      catalog.py (Ramesh's world + 38 trips), documents.py (renders photos), build.py (+ answer key, Form 168 upload),
                     catalog_fcm.py + build_fcm.py (Basava Logistics, forward charge, 5 trips → data/gold_fcm), load.py
 sim/timelapse.py    replays all trips on one clock through the webhook; owner persona approves
@@ -185,6 +186,8 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 6. **Shipper reply:** guard → link to its case (WhatsApp quoted-message id → LR number in the text → last message sent) → Decide reply class → follow-up agent → next ladder step. The scheduler fires follow-ups when no reply comes.
 
 ## 8. Current status (demo v1, 7 Dec)
+
+- Renamed to **Paytrail** (package `paytrail`). Every gold trip now carries an invoice photo (LR, invoice, e-way bill, POD). `make verify` passes 8/8.
 
 - Branch `demo-v1`: one commit per task on top of the 6 Dec draft and Ria's SIE-002 fix (demo-v1 scope tasks 1–8, the azure_openai provider, open-questions tasks A–E). **115 tests pass.**
 - **Mock scorecard, Ramesh (38 gold trips + a Form 168 upload):**
@@ -247,6 +250,8 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 ## 10. How to run
 
 ```bash
+make demo                                   # no keys: mock everything, replay with T11 T16 T20 T35 held, http://localhost:8000
+make verify                                 # the eight judge checks (tests/test_judge_checklist.py, VERIFY.md)
 cp .env.example .env && make install && make data && make test && make scorecard
 make dashboard-build && make api            # http://localhost:8000
 make check-tls                              # HTTPS intercepted? issuer seen + the TLS_TRUST fix
@@ -311,7 +316,7 @@ each call logs `responses usage: in / out (reasoning)`. A deployment that doesn'
 
 1. Read the Track 1 brief and judging criteria; adjust scope if needed.
 2. `make smoke-sie` with real bilty/POD photos and Kannada/Hindi voice notes; fix response parsing; record results in `MODELS.md`.
-3. `make smoke-llm`, `make live-one`, then `make live-trips` (azure_openai / gpt-6-luna); read the blocked drafts and agent logs; tune prompts in `src/podpay/agents/prompts/`.
+3. `make smoke-llm`, `make live-one`, then `make live-trips` (azure_openai / gpt-6-luna); read the blocked drafts and agent logs; tune prompts in `src/paytrail/agents/prompts/`.
 4. Run `make live-read` and check T25 (G-P3 is closed in mock: MADLAD must read the Kannada remark) and T38 (the faint-stamp honest miss) against the live detector.
 5. Demo polish: the 5-minute script (the mess → POD retake in Kannada → bill with detention → short remittance contested with a Hindi/English reply → scorecard + one-line model swap).
 6. Business validation, after the hackathon (see §13).
@@ -452,7 +457,7 @@ Basava: drivers +919845000201–202, shippers +919900000301–302, owner +910000
 
 ### 14.8 Ready-made prompts for Claude Code
 - "Read CLAUDE.md and knowledge/gaps.md, run `make test` and `make scorecard`, and tell me the state."
-- "Run `make smoke-sie`, fix any reply-parsing errors in src/podpay/read/sie_client.py, and keep the mock tests green."
+- "Run `make smoke-sie`, fix any reply-parsing errors in src/paytrail/read/sie_client.py, and keep the mock tests green."
 - "Run `make smoke-llm` (azure_openai), then `make live-one` and `make live-trips`; summarise blocked drafts and agent tool logs."
 - "Add a second remittance layout parser (Tally/Excel export) to deductions/remittance.py, with tests."
 - "Run `make live-trips` and summarise blocked drafts and agent tool logs; propose prompt changes."

@@ -19,8 +19,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from podpay.settings import Settings  # noqa: E402  (not get_settings: that would inject the OS store into every mode)
-from podpay.tls import MODES, context_for  # noqa: E402
+from paytrail.settings import Settings  # noqa: E402  (not get_settings: that would inject the OS store into every mode)
+from paytrail.tls import MODES, context_for  # noqa: E402
 
 
 def hosts(s: Settings) -> list[str]:

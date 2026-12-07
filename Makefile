@@ -1,7 +1,28 @@
-# POD-to-Payment. Windows: run the commands after each target by hand, with .venv\Scripts\python.
+# Paytrail. Windows: run the commands after each target by hand, with .venv\Scripts\python.
 PY ?= .venv/bin/python
 
-.PHONY: install data seed test validate sim scorecard scorecard-fcm live-one live-one-azure api worker dashboard dashboard-build smoke-sie smoke-llm check-tls live-read live-trips live-all up down reset
+.PHONY: demo verify install data seed test validate sim scorecard scorecard-fcm live-one live-one-azure api worker dashboard dashboard-build smoke-sie smoke-llm check-tls live-read live-trips live-all up down reset
+
+DEMO_ENV = SIE_MODE=mock LLM_MODE=mock WHATSAPP_PROVIDER=mock INLINE_JOBS=true DATABASE_URL=sqlite:///./paytrail.db MEDIA_BACKEND=local
+
+$(PY):              # make demo on a fresh clone installs first
+	uv venv .venv && uv pip install --python $(PY) -e ".[dev]"
+
+demo: $(PY) data dashboard-build ## no keys: mock SIE + LLM, replay every trip, leave T11 T16 T20 T35 waiting, serve http://localhost:8000
+	$(DEMO_ENV) $(PY) -m sim.timelapse --hold T11 T16 T20 T35
+	@echo ""
+	@echo "  Paytrail demo: http://localhost:8000"
+	@echo "  1. Overview: 'Needs your attention' lists the four demo drafts."
+	@echo "  2. Approvals: approve T11's POD retake request (watch it arrive on the driver's phone, right)."
+	@echo "  3. Trips > LR 4511 > Submit a document > Use a sample: 'Stamped POD (retake)'. The bill follows."
+	@echo "  4. Trips > LR 4516: the story from photos to bill, with the detention timestamp evidence."
+	@echo "  5. Approvals: T35's one reply (contest / accept per line); Recovery: every deduction in plain words."
+	@echo ""
+	$(DEMO_ENV) $(PY) -m uvicorn paytrail.api.main:app --port 8000
+
+verify:             ## the judge checklist (mock mode): one test per check, then a PASS/FAIL table
+	@status=0; SIE_MODE=mock LLM_MODE=mock $(PY) -m pytest -q tests/test_judge_checklist.py || status=$$?; \
+	echo ""; cat runs/judge_checklist.md; exit $$status
 
 install:            ## create the venv and install (needs uv: https://docs.astral.sh/uv/)
 	uv venv .venv && uv pip install --python $(PY) -e ".[dev]"
@@ -29,10 +50,10 @@ scorecard-fcm: data ## the forward-charge operator (Basava Logistics): CGST/SGST
 	SIE_MODE=mock LLM_MODE=mock $(PY) -m eval.scorecard --gold data/gold_fcm
 
 api:                ## API + built dashboard on :8000
-	$(PY) -m uvicorn podpay.api.main:app --reload --port 8000
+	$(PY) -m uvicorn paytrail.api.main:app --reload --port 8000
 
 worker:             ## job worker + scheduler (use with INLINE_JOBS=false)
-	INLINE_JOBS=false $(PY) -m podpay.orchestrator.worker
+	INLINE_JOBS=false $(PY) -m paytrail.orchestrator.worker
 
 dashboard:          ## dashboard dev server on :5173 (proxies /api to :8000)
 	cd dashboard && npm install && npm run dev

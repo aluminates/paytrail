@@ -22,16 +22,16 @@ import yaml
 from sqlalchemy import select
 
 from data.generate.load import load as load_seed
-from podpay.db import repositories as repo
-from podpay.db.models import Case, Deduction, Document, Evidence, Message, ReviewItem, Trip
-from podpay.db.session import session_scope
-from podpay.domain.enums import MessageState
-from podpay.domain.money import inr
-from podpay.knowledge import get_knowledge
-from podpay.observability.run_report import report
-from podpay.read.sie_client import labelled_value
-from podpay.settings import ROOT, get_settings
-from podpay.verify import draft_check
+from paytrail.db import repositories as repo
+from paytrail.db.models import Case, Deduction, Document, Evidence, Message, ReviewItem, Trip
+from paytrail.db.session import session_scope
+from paytrail.domain.enums import MessageState
+from paytrail.domain.money import inr
+from paytrail.knowledge import get_knowledge
+from paytrail.observability.run_report import report
+from paytrail.read.sie_client import labelled_value
+from paytrail.settings import ROOT, get_settings
+from paytrail.verify import draft_check
 from sim.timelapse import GOLD, replay
 
 
@@ -227,9 +227,9 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
         # --- Form 168 as PDF: the text-layer and scanned versions must read to the same rows as the CSV
         f168_dir = gold / "uploads" / "F168"
         if (f168_dir / "form168.csv").exists() and (not trips or "F168" in trips):
-            from podpay.deductions import form168 as f168
-            from podpay.read.pipeline import read_photo
-            from podpay.read.sie_client import get_gateway
+            from paytrail.deductions import form168 as f168
+            from paytrail.read.pipeline import read_photo
+            from paytrail.read.sie_client import get_gateway
 
             want = f168.parse((f168_dir / "form168.csv").read_text(encoding="utf-8")).by_tan_quarter()
             for name, method in (("form168_text.pdf", "pdf_text"), ("form168_scan.pdf", "pdf_ocr")):

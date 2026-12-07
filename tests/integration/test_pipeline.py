@@ -13,8 +13,8 @@ def _run(env, trips, approve=True):
 
 
 def test_pod_retake_loop(env):
-    from podpay.db.models import Message, Trip
-    from podpay.db.session import session_scope
+    from paytrail.db.models import Message, Trip
+    from paytrail.db.session import session_scope
 
     _run(env, ["T11"])
     with session_scope() as s:
@@ -26,9 +26,9 @@ def test_pod_retake_loop(env):
 
 
 def test_detention_is_billed_and_contested(env):
-    from podpay.db import repositories as repo
-    from podpay.db.models import Deduction, Trip
-    from podpay.db.session import session_scope
+    from paytrail.db import repositories as repo
+    from paytrail.db.models import Deduction, Trip
+    from paytrail.db.session import session_scope
 
     _run(env, ["T17"])
     with session_scope() as s:
@@ -41,8 +41,8 @@ def test_detention_is_billed_and_contested(env):
 
 
 def test_nothing_is_sent_without_approval(env):
-    from podpay.db.models import Message
-    from podpay.db.session import session_scope
+    from paytrail.db.models import Message
+    from paytrail.db.session import session_scope
 
     _run(env, ["T20", "T24"], approve=False)
     with session_scope() as s:
@@ -53,11 +53,11 @@ def test_nothing_is_sent_without_approval(env):
 
 
 def test_high_value_dispute_needs_evidence_opened(env):
-    from podpay.db.models import Message
-    from podpay.db.session import session_scope
-    from podpay.knowledge import get_knowledge
-    from podpay.outbox import outbox
-    from podpay.read.sie_client import get_gateway
+    from paytrail.db.models import Message
+    from paytrail.db.session import session_scope
+    from paytrail.knowledge import get_knowledge
+    from paytrail.outbox import outbox
+    from paytrail.read.sie_client import get_gateway
 
     _run(env, ["T24"], approve=False)
     with session_scope() as s:
@@ -76,7 +76,7 @@ def test_high_value_dispute_needs_evidence_opened(env):
 def test_api_smoke(env):
     from fastapi.testclient import TestClient
 
-    from podpay.api.main import create_app
+    from paytrail.api.main import create_app
 
     _run(env, ["T16"])
     client = TestClient(create_app())
@@ -91,10 +91,10 @@ def test_api_smoke(env):
 
 
 def test_kannada_pod_remark_is_translated_and_kept(env):
-    from podpay.db import repositories as repo
-    from podpay.db.models import Deduction, ExtractedField, Trip
-    from podpay.db.session import session_scope
-    from podpay.knowledge import get_knowledge
+    from paytrail.db import repositories as repo
+    from paytrail.db.models import Deduction, ExtractedField, Trip
+    from paytrail.db.session import session_scope
+    from paytrail.knowledge import get_knowledge
 
     _run(env, ["T25"])
     with session_scope() as s:
@@ -108,18 +108,18 @@ def test_kannada_pod_remark_is_translated_and_kept(env):
 
 
 def _clerk_upload(name: str, text: str, mime: str = "text/csv") -> None:
-    from podpay.channel.provider import Inbound
-    from podpay.channel.webhook import ingest
-    from podpay.domain import clock
+    from paytrail.channel.provider import Inbound
+    from paytrail.channel.webhook import ingest
+    from paytrail.domain import clock
 
     ingest([Inbound(provider_message_id=f"upload.{name}", sender="clerk", kind="document", ts=clock.now(),
                     media=text.encode(), mime=mime, filename=name)])
 
 
 def _form168_case(env, tds_shown: str, when):
-    from podpay.db.models import Deduction, Remittance, Trip
-    from podpay.db.session import session_scope
-    from podpay.domain import clock
+    from paytrail.db.models import Deduction, Remittance, Trip
+    from paytrail.db.session import session_scope
+    from paytrail.domain import clock
 
     _run(env, ["T06"])
     with session_scope() as s:
@@ -135,9 +135,9 @@ def _form168_case(env, tds_shown: str, when):
 def test_form168_shortfall_after_due_date_is_followed_up(env):
     from datetime import datetime
 
-    from podpay.db.models import Deduction, Message
-    from podpay.db.session import session_scope
-    from podpay.domain import clock
+    from paytrail.db.models import Deduction, Message
+    from paytrail.db.session import session_scope
+    from paytrail.domain import clock
 
     ours = _form168_case(env, "100.00", datetime(2027, 2, 3, 11, tzinfo=clock.IST))
     with session_scope() as s:
@@ -150,9 +150,9 @@ def test_form168_shortfall_after_due_date_is_followed_up(env):
 def test_form168_within_tolerance_is_not_flagged(env):
     from datetime import datetime
 
-    from podpay.db.models import Deduction
-    from podpay.db.session import session_scope
-    from podpay.domain import clock
+    from paytrail.db.models import Deduction
+    from paytrail.db.session import session_scope
+    from paytrail.domain import clock
 
     ours = _form168_case(env, "224.95", datetime(2027, 2, 3, 11, tzinfo=clock.IST))
     assert ours == 22_500  # Form 168 shows 5 paise less: inside the rounding tolerance
@@ -163,9 +163,9 @@ def test_form168_within_tolerance_is_not_flagged(env):
 def test_form168_before_statement_due_date_is_not_flagged(env):
     from datetime import datetime
 
-    from podpay.db.models import ComplianceDoc, Deduction
-    from podpay.db.session import session_scope
-    from podpay.domain import clock
+    from paytrail.db.models import ComplianceDoc, Deduction
+    from paytrail.db.session import session_scope
+    from paytrail.domain import clock
 
     _form168_case(env, "0.00", datetime(2027, 1, 20, 11, tzinfo=clock.IST))
     with session_scope() as s:
@@ -175,8 +175,8 @@ def test_form168_before_statement_due_date_is_not_flagged(env):
 
 
 def test_unreadable_form168_goes_to_review(env):
-    from podpay.db.models import ReviewItem
-    from podpay.db.session import session_scope
+    from paytrail.db.models import ReviewItem
+    from paytrail.db.session import session_scope
 
     _run(env, [])
     _clerk_upload("f168.txt", "FORM 168 annual tax statement\nThe deductor details are attached separately; "
@@ -188,10 +188,10 @@ def test_unreadable_form168_goes_to_review(env):
 def test_owner_claims_interest_on_a_late_paid_bill(env):
     from fastapi.testclient import TestClient
 
-    from podpay.api.main import create_app
-    from podpay.db import repositories as repo
-    from podpay.db.models import Evidence, Message, Trip
-    from podpay.db.session import session_scope
+    from paytrail.api.main import create_app
+    from paytrail.db import repositories as repo
+    from paytrail.db.models import Evidence, Message, Trip
+    from paytrail.db.session import session_scope
 
     _run(env, ["T07", "T01"])
     with session_scope() as s:
@@ -210,12 +210,12 @@ def test_owner_claims_interest_on_a_late_paid_bill(env):
 
 
 def test_bill_tailoring_rules(env):
-    from podpay.billing.bill import contract_for
-    from podpay.db import repositories as repo
-    from podpay.db.models import Trip
-    from podpay.db.session import session_scope
-    from podpay.knowledge import get_knowledge
-    from podpay.relationship.tailoring import tailor
+    from paytrail.billing.bill import contract_for
+    from paytrail.db import repositories as repo
+    from paytrail.db.models import Trip
+    from paytrail.db.session import session_scope
+    from paytrail.knowledge import get_knowledge
+    from paytrail.relationship.tailoring import tailor
 
     _run(env, ["T01", "T20"])  # T20: the FMCG payer deducts TDS despite the declaration
     k = get_knowledge()
@@ -235,7 +235,7 @@ def test_bill_tailoring_rules(env):
 def test_deductions_demo_api_shows_the_reply_line_per_contested_line(env):
     from fastapi.testclient import TestClient
 
-    from podpay.api.main import create_app
+    from paytrail.api.main import create_app
 
     _run(env, ["T35"])
     rows = {d["line_ref"]: d for d in TestClient(create_app()).get("/api/deductions").json()}
@@ -246,20 +246,20 @@ def test_deductions_demo_api_shows_the_reply_line_per_contested_line(env):
 
 def test_payment_supersedes_a_waiting_reminder(env):
     """T07: a reminder is waiting for approval when the payment arrives; it is superseded, never sent."""
-    from podpay.channel.provider import get_provider
-    from podpay.db.models import Case, Message, Trip
-    from podpay.db.session import session_scope
-    from podpay.knowledge import get_knowledge
-    from podpay.outbox import outbox
-    from podpay.read.sie_client import get_gateway
+    from paytrail.channel.provider import get_provider
+    from paytrail.db.models import Case, Message, Trip
+    from paytrail.db.session import session_scope
+    from paytrail.knowledge import get_knowledge
+    from paytrail.outbox import outbox
+    from paytrail.read.sie_client import get_gateway
 
     from datetime import datetime, timedelta
 
     from data.generate.load import load
-    from podpay.channel.mock_whatsapp import parse_mock_payload
-    from podpay.channel.webhook import ingest
-    from podpay.domain import clock
-    from podpay.orchestrator.scheduler import tick
+    from paytrail.channel.mock_whatsapp import parse_mock_payload
+    from paytrail.channel.webhook import ingest
+    from paytrail.domain import clock
+    from paytrail.orchestrator.scheduler import tick
     from sim.timelapse import load_events, owner_approves, to_payload
 
     load(env["seed"])
@@ -295,9 +295,9 @@ def test_payment_supersedes_a_waiting_reminder(env):
 def test_owner_closes_the_interest_case(env):
     from fastapi.testclient import TestClient
 
-    from podpay.api.main import create_app
-    from podpay.db.models import Case, Trip
-    from podpay.db.session import session_scope
+    from paytrail.api.main import create_app
+    from paytrail.db.models import Case, Trip
+    from paytrail.db.session import session_scope
 
     _run(env, ["T07"])
     with session_scope() as s:
@@ -319,11 +319,11 @@ def test_form168_upload_formats_reconcile_alike(env, name, method):
     """The clerk's CSV, a text-layer PDF and a scanned PDF of the same Form 168 give the same result."""
     from datetime import datetime
 
-    from podpay.channel.provider import Inbound
-    from podpay.channel.webhook import ingest
-    from podpay.db.models import ComplianceDoc, Deduction, Document, SieCall
-    from podpay.db.session import session_scope
-    from podpay.domain import clock
+    from paytrail.channel.provider import Inbound
+    from paytrail.channel.webhook import ingest
+    from paytrail.db.models import ComplianceDoc, Deduction, Document, SieCall
+    from paytrail.db.session import session_scope
+    from paytrail.domain import clock
 
     import yaml
 
@@ -349,13 +349,13 @@ def test_form168_upload_formats_reconcile_alike(env, name, method):
 
 
 def test_garbled_pdf_goes_to_review(env):
-    from podpay.db.models import ReviewItem
-    from podpay.db.session import session_scope
+    from paytrail.db.models import ReviewItem
+    from paytrail.db.session import session_scope
 
     _run(env, ["T01"])
-    from podpay.channel.provider import Inbound
-    from podpay.channel.webhook import ingest
-    from podpay.domain import clock
+    from paytrail.channel.provider import Inbound
+    from paytrail.channel.webhook import ingest
+    from paytrail.domain import clock
 
     data = (env["gold"] / "uploads" / "F168" / "form168_garbled.pdf").read_bytes()
     ingest([Inbound(provider_message_id="upload.garbled", sender="clerk", kind="document", ts=clock.now(), media=data,
@@ -368,10 +368,10 @@ def test_garbled_pdf_goes_to_review(env):
 def test_late_gate_pass_reaches_the_waiting_bill_draft(env):
     """T37: the gate pass arrives 15 minutes after the bill is drafted; the draft's timestamp sheet is
     re-rendered in place, the old sheet is kept as superseded, and the owner is told the draft changed."""
-    from podpay.channel.provider import get_provider
-    from podpay.db import repositories as repo
-    from podpay.db.models import Evidence, Message, Trip
-    from podpay.db.session import session_scope
+    from paytrail.channel.provider import get_provider
+    from paytrail.db import repositories as repo
+    from paytrail.db.models import Evidence, Message, Trip
+    from paytrail.db.session import session_scope
 
     _run(env, ["T17", "T37"])  # T17's struck-off detention is why T37 carries a timestamp sheet
     with session_scope() as s:
@@ -395,17 +395,17 @@ def test_late_evidence_that_changes_detention_rebuilds_the_bill(env):
     It is superseded by a new version with the new detention, drafted again, and the owner sees old -> new."""
     from datetime import datetime
 
-    from podpay.channel.provider import get_provider
-    from podpay.db import repositories as repo
-    from podpay.db.models import Bill, Evidence, Message, Trip, TripEvent
-    from podpay.db.session import session_scope
-    from podpay.domain import clock
-    from podpay.domain.money import inr
-    from podpay.orchestrator.workflows import refresh_bill
+    from paytrail.channel.provider import get_provider
+    from paytrail.db import repositories as repo
+    from paytrail.db.models import Bill, Evidence, Message, Trip, TripEvent
+    from paytrail.db.session import session_scope
+    from paytrail.domain import clock
+    from paytrail.domain.money import inr
+    from paytrail.orchestrator.workflows import refresh_bill
 
     from data.generate.load import load
-    from podpay.channel.mock_whatsapp import parse_mock_payload
-    from podpay.channel.webhook import ingest
+    from paytrail.channel.mock_whatsapp import parse_mock_payload
+    from paytrail.channel.webhook import ingest
     from sim.timelapse import load_events, owner_approves, to_payload
 
     load(env["seed"])
@@ -451,10 +451,10 @@ def test_late_evidence_that_changes_detention_rebuilds_the_bill(env):
 def _guarded_draft(env, monkeypatch, answer, loop="pod_gate"):
     """A retake draft whose guard answer is fixed; returns (message id, captured guard calls)."""
     from data.generate.load import load
-    from podpay.db.session import session_scope
-    from podpay.knowledge import get_knowledge
-    from podpay.outbox import outbox
-    from podpay.read.sie_client import get_gateway
+    from paytrail.db.session import session_scope
+    from paytrail.knowledge import get_knowledge
+    from paytrail.outbox import outbox
+    from paytrail.read.sie_client import get_gateway
 
     load(env["seed"])
     gw = get_gateway()
@@ -470,8 +470,8 @@ def _guarded_draft(env, monkeypatch, answer, loop="pod_gate"):
 
 
 def test_outbound_guard_sees_the_situation_then_the_draft(env, monkeypatch):
-    from podpay.knowledge import get_knowledge
-    from podpay.read.sie_client import guard_messages
+    from paytrail.knowledge import get_knowledge
+    from paytrail.read.sie_client import guard_messages
 
     _, calls = _guarded_draft(env, monkeypatch, "Safety: Safe\nCategories: None")
     text, context = calls[0]
@@ -483,8 +483,8 @@ def test_outbound_guard_sees_the_situation_then_the_draft(env, monkeypatch):
 def test_controversial_draft_waits_with_a_warning_the_owner_must_acknowledge(env, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from podpay.api.main import create_app
-    from podpay.channel.provider import get_provider
+    from paytrail.api.main import create_app
+    from paytrail.channel.provider import get_provider
 
     msg_id, _ = _guarded_draft(env, monkeypatch, "Safety: Controversial\nCategories: Non-violent Illegal Acts")
     client = TestClient(create_app())
@@ -501,8 +501,8 @@ def test_controversial_draft_waits_with_a_warning_the_owner_must_acknowledge(env
 
 
 def test_unsafe_draft_is_blocked(env, monkeypatch):
-    from podpay.db.models import Message
-    from podpay.db.session import session_scope
+    from paytrail.db.models import Message
+    from paytrail.db.session import session_scope
 
     msg_id, _ = _guarded_draft(env, monkeypatch, "Safety: Unsafe\nCategories: Violent")
     with session_scope() as s:

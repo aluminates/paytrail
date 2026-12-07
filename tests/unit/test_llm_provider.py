@@ -8,7 +8,7 @@ import types
 import anthropic
 import pytest
 
-from podpay.settings import Settings
+from paytrail.settings import Settings
 
 
 class FakeClient:
@@ -27,14 +27,14 @@ def settings(**kw) -> Settings:
 
 
 def test_anthropic_is_the_default(fakes):
-    from podpay.agents.llm import build_client
+    from paytrail.agents.llm import build_client
 
     client, desc = build_client(settings(anthropic_api_key="sk-ant-x"))
     assert type(client).__name__ == "FakeAnthropic" and client.kwargs == {"api_key": "sk-ant-x"} and desc == "anthropic"
 
 
 def test_foundry_with_resource_and_key(fakes):
-    from podpay.agents.llm import build_client
+    from paytrail.agents.llm import build_client
 
     client, desc = build_client(settings(llm_provider="foundry", anthropic_foundry_resource="my-res",
                                          anthropic_foundry_api_key="k"))
@@ -43,7 +43,7 @@ def test_foundry_with_resource_and_key(fakes):
 
 
 def test_foundry_base_url_wins_over_resource(fakes):
-    from podpay.agents.llm import build_client
+    from paytrail.agents.llm import build_client
 
     url = "https://my-res.services.ai.azure.com/anthropic"
     client, _ = build_client(settings(llm_provider="foundry", anthropic_foundry_resource="other",
@@ -52,7 +52,7 @@ def test_foundry_base_url_wins_over_resource(fakes):
 
 
 def test_foundry_without_key_uses_entra_id(fakes, monkeypatch):
-    from podpay.agents.llm import FOUNDRY_SCOPE, build_client
+    from paytrail.agents.llm import FOUNDRY_SCOPE, build_client
 
     calls = {}
     identity = types.ModuleType("azure.identity")
@@ -66,22 +66,22 @@ def test_foundry_without_key_uses_entra_id(fakes, monkeypatch):
 
 
 def test_foundry_needs_a_resource(fakes):
-    from podpay.agents.llm import build_client
+    from paytrail.agents.llm import build_client
 
     with pytest.raises(RuntimeError, match="ANTHROPIC_FOUNDRY_RESOURCE"):
         build_client(settings(llm_provider="foundry", anthropic_foundry_api_key="k"))
 
 
 def test_deployment_overrides_model_id():
-    from podpay.agents.llm import model_name
-    from podpay.knowledge import get_knowledge
+    from paytrail.agents.llm import model_name
+    from paytrail.knowledge import get_knowledge
 
     assert model_name(settings()) == get_knowledge().agents["model"]
     assert model_name(settings(claude_deployment="my-claude")) == "my-claude"
 
 
 def test_request_ids_are_read_from_error_headers():
-    from podpay.agents.llm import request_ids
+    from paytrail.agents.llm import request_ids
 
     error = types.SimpleNamespace(response=types.SimpleNamespace(headers={"apim-request-id": "abc", "x": "y"}))
     assert request_ids(error) == "apim-request-id=abc"
@@ -89,7 +89,7 @@ def test_request_ids_are_read_from_error_headers():
 
 
 def test_foundry_check_config_reports_exactly_what_is_missing(monkeypatch):
-    from podpay.agents.llm import check_config
+    from paytrail.agents.llm import check_config
 
     ok = settings(llm_provider="foundry", anthropic_foundry_base_url="https://my-res.services.ai.azure.com/anthropic",
                   anthropic_foundry_api_key="k", claude_deployment="claude-sonnet")
@@ -113,7 +113,7 @@ def test_foundry_check_config_reports_exactly_what_is_missing(monkeypatch):
 def test_foundry_rejections_carry_a_hint_and_the_request_id(status, error, hint):
     import httpx
 
-    from podpay.agents.llm import AnthropicLLM
+    from paytrail.agents.llm import AnthropicLLM
 
     response = httpx.Response(status, headers={"apim-request-id": "req-42"},
                               request=httpx.Request("POST", "https://my-res.services.ai.azure.com/anthropic/v1/messages"))

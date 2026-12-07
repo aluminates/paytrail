@@ -1,18 +1,24 @@
-# POD-to-Payment
+# Paytrail
+
+> **Run it in 2 minutes** (no keys)
+> ```bash
+> make demo           # Python 3.12+, uv and Node 18+ → http://localhost:8000
+> docker compose up    # or, with only Docker → http://localhost:8000
+> ```
 
 A WhatsApp-first receivables agent for India's small truck operators (Infer-a-thon Track 1).
 It reads POD photos, voice notes and trip documents with **SIE small models**, checks every
-number in **Python against a tax and legal knowledge base**, uses **Claude** only where a
+number in **Python against a tax and legal knowledge base**, uses an agent model only where a
 driver or shipper has to reply, and sends **nothing without the owner's approval**.
 
 - Loop 1, at delivery: a POD without a stamp or signature gets a retake request in the driver's language.
 - Loop 2, at billing: a tax-correct freight bill (GST decision tree, detention bracketed by two independent timestamps), with every line linked to evidence.
 - Loop 3, after payment: every deduction is tagged (34 playbook tags), checked, and contested or accepted, with a reply that cites only verified facts and rules.
 
-Status: **draft implementation**. It runs end to end offline. In mock mode the 31-trip gold set
-scores 18/18 deductions correct, 28/28 bills correct and 0 unapproved sends; the one miss is a
-documented honest miss (T38: a faint stamp the detector misses, so the driver gets a needless retake). Live SIE and Claude are wired with the exact SDK call shapes, but have
-not been run against real keys yet: that is step 2 below.
+Status: **demo v1**. In mock mode the 38-trip gold set scores 25/25 deductions and 35/35 bills correct with
+0 unapproved sends; the one miss is the documented honest miss (T38, a faint stamp). The live path (SIE +
+an OpenAI model on Azure) has run end to end on single trips. `make verify` proves the eight judge checks
+(see [VERIFY.md](VERIFY.md)).
 
 ---
 
@@ -200,13 +206,13 @@ make check-tls    # per host (SIE, your LLM endpoint): the issuer Python sees, c
 - Not trusted by the OS store either: export the proxy's root CA as a `.pem` (ask IT, or Keychain Access → export),
   then `TLS_TRUST=bundle` and `TLS_CA_BUNDLE=/path/to/root.pem` (certifi plus that root).
 - `TLS_TRUST` applies to SIE (`read/sie_client.py`, an httpx client with the same base URL and redirects off) and to
-  the Azure OpenAI / Anthropic / Foundry clients (`agents/llm.py`); see `src/podpay/tls.py`.
+  the Azure OpenAI / Anthropic / Foundry clients (`agents/llm.py`); see `src/paytrail/tls.py`.
 
 ## Layout
 
 ```text
 knowledge/        tax and legal rules (YAML), deduction playbook, extraction schemas, model ids, agent settings, briefs
-src/podpay/
+src/paytrail/
   channel/        webhook, mock WhatsApp, WhatsApp Cloud API              (layer 1)
   orchestrator/   jobs (SKIP LOCKED), trip state machine, workflows, scheduler, worker
   read/           sie_client (the only SIE caller), ocr, extract, stamp, speech, translate, decide, guard, pii  (layer 2)
@@ -218,7 +224,7 @@ src/podpay/
   outbox/         drafts → checks → owner approval → exactly-once send     (layer 5)
   observability/  JSON logs, spans, run report (SIE calls, tokens, ₹)
   api/            FastAPI: webhooks, dashboard API, approvals, scorecard
-dashboard/        React (Vite): approvals (WhatsApp style), trips, deductions, reviews, scorecard
+dashboard/        React (Vite) owner workspace: Overview, Trips + trip story, Billing, Recovery, Approvals with a mock WhatsApp phone
 data/generate/    synthetic worlds (Ramesh: 38 trips + Form 168; Basava FCM: 5 trips) with independent answer keys
 sim/              time-lapse replay through the webhook, owner persona
 eval/             scorecard
@@ -257,5 +263,5 @@ production. This system gives no tax or legal advice: the owner decides.
 - Late evidence (a gate pass after the bill draft) refreshes an unsent bill; a changed detention rebuilds it as `<no>-v2`. Weighbridge timestamps are not yet extracted (G-P7).
 - Place of supply follows IGST s.12(8) (`gst.place_of_supply.transport`, status secondary): a CA should check it before real forward-charge bills (gap G-B19).
 - WhatsApp Cloud API: template messages for sends outside the 24-hour window are still to do.
-- Alembic migrations and row-level security on child tables are still to do (`src/podpay/db/README.md`).
+- Alembic migrations and row-level security on child tables are still to do (`src/paytrail/db/README.md`).
 - The bill PDF needs WeasyPrint (`pip install -e ".[pdf]"`); HTML works without it.
