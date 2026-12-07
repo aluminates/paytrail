@@ -1,8 +1,8 @@
-"""WhatsApp Cloud API (Meta Graph API) provider. Draft for production; the hackathon uses the
-mock. Needs WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET.
+"""TODO: Complete production hardening for the WhatsApp Cloud API provider. The hackathon uses
+the mock. Needs WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET.
 
 Business-initiated messages outside the 24-hour window need approved templates; the outbox
-should switch to template sends for those (TODO before going live)."""
+should switch to template sends for those before going live."""
 
 from __future__ import annotations
 

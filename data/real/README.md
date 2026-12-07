@@ -1,7 +1,7 @@
 # data/real — your own test material (never committed)
 
 Synthetic data cannot tell you how SIE reads a crumpled carbon-copy bilty or a driver's voice
-note from a noisy highway. Put a few real or hand-made samples here before the build week:
+note from a noisy highway. Put a few real or hand-made samples here before a live reading-quality run:
 
 - `photos/` — phone photos of LRs and PODs: blank LR books from a stationery shop filled in by
   hand, with Kannada and Hindi remarks; crumpled, angled, low light. WhatsApp them to yourself

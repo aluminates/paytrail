@@ -254,14 +254,8 @@ Every decision row stores the `knowledge_version` hash. Open items are in `knowl
 a CA should review every rule whose status is `secondary`, `background` or `judgement` before
 production. This system gives no tax or legal advice: the owner decides.
 
-## Draft: known gaps and TODO
+## Further work
 
-- The live LLM (an OpenAI model on Azure, `LLM_PROVIDER=azure_openai`, gpt-6-luna, Responses API) passes `make smoke-llm` and `make live-one`; live SIE is not yet run (call shapes match the SDK and the cookbook). Claude on Azure AI Foundry is wired but not called.
-- The remittance parser knows one SAP-like layout. Real payers vary, so unknown layouts go to the clerk.
-- Kannada handwriting OCR is unverified: no SIE OCR model lists Kannada. Kannada POD remarks are translated by MADLAD before they are classified; live quality is unmeasured.
-- The honest miss (T38): a faint, smudged stamp the detector scores below the threshold gets a needless retake request.
-- Late evidence (a gate pass after the bill draft) refreshes an unsent bill; a changed detention rebuilds it as `<no>-v2`. Weighbridge timestamps are not yet extracted (G-P7).
-- Place of supply follows IGST s.12(8) (`gst.place_of_supply.transport`, status secondary): a CA should check it before real forward-charge bills (gap G-B19).
-- WhatsApp Cloud API: template messages for sends outside the 24-hour window are still to do.
-- Alembic migrations and row-level security on child tables are still to do (`src/paytrail/db/README.md`).
-- The bill PDF needs WeasyPrint (`pip install -e ".[pdf]"`); HTML works without it.
+Known limitations and work remaining are tracked in [TODO.md](TODO.md). The open tax and legal
+research questions remain in [knowledge/gaps.md](knowledge/gaps.md). The optional PDF extra
+(`pip install -e ".[pdf]"`) is not required for the HTML bill view.
