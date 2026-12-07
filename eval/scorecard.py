@@ -1,4 +1,4 @@
-"""The scorecard: replay the 30 gold trips and score every stage against data/gold/*/expected.yaml.
+"""The scorecard: replay the gold trips and score every stage against data/gold/*/expected.yaml.
 
   python -m eval.scorecard                 # uses SIE_MODE / LLM_MODE from .env
   python -m eval.scorecard --trips T20 T24

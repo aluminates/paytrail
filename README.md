@@ -23,9 +23,10 @@ Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node 18+ (dashboar
 ```bash
 cp .env.example .env          # defaults: SIE_MODE=mock, LLM_MODE=mock, SQLite
 make install                  # venv + dependencies
-make data                     # renders 30 gold trips: photos, voice notes, remittances, answer key
-make test                     # 63 tests: knowledge, verifier, agents, outbox, API, gold regression
-make scorecard                # replays all 30 trips through the webhook and scores them
+make data                     # renders 38 gold trips (+ a Form 168 upload) and the 5-trip forward-charge set
+make test                     # 89 tests: knowledge, verifier, agents, outbox, API, both gold sets
+make scorecard                # replays all 38 trips through the webhook and scores them
+make scorecard-fcm            # the forward-charge operator (Basava Logistics, 5 trips)
 ```
 
 `make scorecard` prints a table and writes `runs/<timestamp>/scorecard.md`. In mock mode, SIE
@@ -122,7 +123,7 @@ The clerk ticks "reported in GSTR-1" on a forward-charge bill (Trips page) so a 
 | --- | --- | --- | --- | --- |
 | `make live-read` | live | mock | T11 T16 T20 T26 | Reading quality only |
 | `make live-trips` | live | live | T11 T16 T20 T24 | POD retake, detention, TDS contest, shortage contest and a follow-up, end to end |
-| `make live-all` | live | live | all 30 | The demo scorecard |
+| `make live-all` | live | live | all 38 | The demo scorecard |
 
 What to check after a live run:
 - `runs/<ts>/scorecard.md`: summary, misses (with the check that would catch them), and cost and latency.
@@ -168,15 +169,15 @@ src/podpay/
   orchestrator/   jobs (SKIP LOCKED), trip state machine, workflows, scheduler, worker
   read/           sie_client (the only SIE caller), ocr, extract, stamp, speech, translate, decide, guard, pii  (layer 2)
   verify/         formats, documents, pod, detention, eway, weight, tds, gst, msmed, draft_check, engine (34 tags)  (layer 3)
-  billing/        GST decision tree, bill assembly, HTML/PDF
-  deductions/     remittance parser, classify, context, verdicts
-  relationship/   shipper profile, escalation ladder
+  billing/        GST decision tree (FCM/RCM, CGST+SGST/IGST), bill assembly, HTML/PDF, interest statement, timestamp sheet
+  deductions/     remittance parser, classify, context, verdicts, form168 (upload + TDS reconciliation)
+  relationship/   shipper profile, escalation ladder, tailoring (bill_packet.yaml rules)
   agents/         runtime (tool loop + judged submit), tools, schemas, prompts, 4 loops   (layer 4)
   outbox/         drafts → checks → owner approval → exactly-once send     (layer 5)
   observability/  JSON logs, spans, run report (SIE calls, tokens, ₹)
   api/            FastAPI: webhooks, dashboard API, approvals, scorecard
 dashboard/        React (Vite): approvals (WhatsApp style), trips, deductions, reviews, scorecard
-data/generate/    synthetic world + 30 gold trips with an independent answer key
+data/generate/    synthetic worlds (Ramesh: 38 trips + Form 168; Basava FCM: 5 trips) with independent answer keys
 sim/              time-lapse replay through the webhook, owner persona
 eval/             scorecard
 scripts/          smoke_sie, smoke_llm, seed_db, reset
@@ -205,9 +206,11 @@ production. This system gives no tax or legal advice: the owner decides.
 
 ## Draft: known gaps and TODO
 
-- Live SIE and Claude are untested against real keys (call shapes match the SDK and the cookbook).
+- Live SIE and Claude are untested against real keys (call shapes match the SDK and the cookbook); Claude on Azure AI Foundry is wired but not yet called.
 - The remittance parser knows one SAP-like layout. Real payers vary, so unknown layouts go to the clerk.
-- Kannada handwriting OCR is unverified: no SIE OCR model lists Kannada (the scorecard's honest-miss story).
+- Kannada handwriting OCR is unverified: no SIE OCR model lists Kannada. Kannada POD remarks are translated by MADLAD before they are classified; live quality is unmeasured.
+- The honest miss (T38): a faint, smudged stamp the detector scores below the threshold gets a needless retake request.
+- Place of supply and the CGST+SGST / IGST split were entered from memory (`gst.gta.place_of_supply`, gap G-B19).
 - WhatsApp Cloud API: template messages for sends outside the 24-hour window are still to do.
 - Alembic migrations and row-level security on child tables are still to do (`src/podpay/db/README.md`).
 - The bill PDF needs WeasyPrint (`pip install -e ".[pdf]"`); HTML works without it.

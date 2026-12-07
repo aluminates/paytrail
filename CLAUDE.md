@@ -130,7 +130,7 @@ SIE read → verifier → "checks pass?":
 ## 6. Repository layout and what each part does
 
 ```text
-knowledge/          THE source of truth: rules/*.yaml (53 rules), playbooks/deductions.yaml (34 tags in families),
+knowledge/          THE source of truth: rules/*.yaml (54 rules), playbooks/deductions.yaml (34 tags in families), playbooks/bill_packet.yaml (bill tailoring),
                     extraction.yaml (fields/labels per doc type), sie_models.yaml (one line per model), agents.yaml
                     (Claude model, limits), context/*.md (legal_brief, glossary, domain, landscape), sources.yaml,
                     gaps.md, validate.py
@@ -143,20 +143,24 @@ src/podpay/
                     ocr, extract (label-checked cells), stamp, speech, translate, decide, guard, pii, pipeline
   verify/           formats (GSTIN checksum, PAN), documents, pod, detention, eway, weight, tds, gst, msmed,
                     draft_check (placeholder grammar), engine.py (refine() + one handler per tag)
-  billing/          gst_tree.py, bill.py, render.py + templates
-  deductions/       remittance.py (parser), classify.py, context.py (builds DeductionContext), verdicts.py
-  relationship/     profile.py, ladder.py (polite_nudge → statement → dispute_packet → s16 notice → owner/ODR)
+  billing/          gst_tree.py (Annexure V validity), bill.py (CGST+SGST/IGST lines), render.py + templates
+                    (bill/tax invoice, interest statement, timestamp sheet), documents.py (store generated documents as evidence)
+  deductions/       remittance.py (parser), classify.py, context.py (builds DeductionContext), verdicts.py,
+                    form168.py (Form 168 parser + per payer/quarter TDS reconciliation)
+  relationship/     profile.py, ladder.py (polite_nudge → statement → dispute_packet → s16 notice → owner/ODR),
+                    tailoring.py (bill attachments from knowledge/playbooks/bill_packet.yaml)
   agents/           runtime.py (tool loop, judged submit tool, 1 revision, step limit), llm.py (Anthropic + MockLLM),
                     tools.py (read-only), schemas.py, prompts/*.md, pod_gate.py, deduction.py, packet.py, followup.py
   outbox/           outbox.py (check → guard → English gloss → await approval → exactly-once send), approval.py
   observability/    JSON logs, spans, run_report.py
   api/              FastAPI: /webhook/mock, /webhook/whatsapp, /api/* (trips, bills, deductions, messages, reviews, scorecard)
 dashboard/          React + Vite (WhatsApp-style approvals, trips, deductions, reviews, scorecard)
-data/generate/      catalog.py (synthetic world + 30 trips), documents.py (renders photos), build.py (+ answer key), load.py
+data/generate/      catalog.py (Ramesh's world + 38 trips), documents.py (renders photos), build.py (+ answer key, Form 168 upload),
+                    catalog_fcm.py + build_fcm.py (Basava Logistics, forward charge, 5 trips → data/gold_fcm), load.py
 sim/timelapse.py    replays all trips on one clock through the webhook; owner persona approves
 eval/scorecard.py   scores every stage against data/gold/*/expected.yaml → runs/<ts>/scorecard.{md,json}
 scripts/            smoke_sie.py, smoke_llm.py, seed_db.py, reset.py
-tests/              unit, integration, gold regression (63 tests)
+tests/              unit, integration, gold regression for both gold sets (89 tests)
 ```
 
 The design doc with architecture and loop diagrams: https://claude.ai/artifact/X92vmiJyz7qAXEUCVshEFL
@@ -174,30 +178,30 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 5. **Remittance (photo from the shipper):** parse → for each line: classify → `refine` → `evaluate` → allowed verdicts. An MSMED-late payment adds a receivable line M1. The deduction agent drafts one reply; a case is opened.
 6. **Shipper reply:** guard → link to its case (WhatsApp quoted-message id → LR number in the text → last message sent) → Decide reply class → follow-up agent → next ladder step. The scheduler fires follow-ups when no reply comes.
 
-## 8. Current status (end of 6 Dec)
+## 8. Current status (demo v1, 7 Dec)
 
-- Draft implementation complete: about 7,900 lines of Python, 163 files. **63 tests pass.** A clean copy was verified to install and run from the README commands alone.
-- **Mock scorecard (30 gold trips):**
-  - Deductions judged correctly: 17/18 (the miss is planned).
-  - Bills correct: 27/27.
-  - POD faults caught at delivery: 3/3.
-  - Review routing: 7/7.
-  - MSMED interest found: 1/1.
-  - Follow-ups: 4/4.
-  - Money: ₹18,845 recovered (₹9,000 detention claimed + ₹9,845 contested correctly); ₹0 wrongly contested.
-  - Safety: 0 unapproved sends; 0 unverifiable numbers.
-  - Runtime: about 7 s.
-- **Honest miss (designed):** T25. The POD remark is in Kannada ("4 ಚೀಲ ಕಡಿಮೆ" = 4 bags less), and the regex remark classifier doesn't understand it, so the line goes to review instead of accept. Fix: translate non-English remarks with MADLAD before classifying (gap G-P3).
-- **Gold faults:**
-  - Clean: 10 (one paid at 56 days → MSMED interest).
-  - POD missing a stamp → retake: 3.
-  - LR mismatch: 2.
-  - Detention: 3 claimed, 1 disallowed and contested, 1 with no terms (goodwill).
-  - TDS: 2% on an exempt operator ×3; 2% without a valid declaration → partial.
-  - Shortage: clean POD → contest; POD remark → accept; cement within tolerance → contest; Kannada remark (the miss).
-  - Cross-LR adjustment: 1.
-  - Unreadable POD/LR: 2.
-- **Synthetic world:** "Ramesh Roadlines" (PAN AHKPR4821L, Udyam micro); shippers Malnad FMCG Distributors Pvt Ltd (kn, 45 days, ₹1,500/day detention), Dharwad Cement Traders (hi, 30 days, per tonne, no detention terms, late declaration), Krishna Agro Fertilisers Ltd (en, 60 days → capped at 45, detention on a scale). All of it is invented; the GSTINs carry valid checksums.
+- Branch `demo-v1`: one commit per task on top of the 6 Dec draft and Ria's SIE-002 fix. **89 tests pass.**
+- **Mock scorecard, Ramesh (38 gold trips + a Form 168 upload):**
+  - Deductions judged correctly: 25/25, with all 12 tags at 100% in the per-tag table.
+  - Bills correct: 35/35. Bill packets tailored: 3/3.
+  - POD faults caught at delivery: 3/3. Needless retake requests: 1 (the honest miss).
+  - Review routing: 7/7. Follow-ups: 4/4. Multi-line reply scoped: 1/1.
+  - MSMED interest found: 1/1. Owner interest claim within ₹1: 1/1.
+  - Form 168 shortfalls: 1/1, with 0 false flags.
+  - Money: ₹27,170 recovered (₹12,000 detention + ₹15,170 contested); ₹0 wrongly contested.
+  - Safety: 0 unapproved sends; 0 unverifiable numbers; 0 blocked drafts.
+- **Mock scorecard, forward charge (`data/gold_fcm`, Basava Logistics, 5 trips):** 5/5 bills (CGST+SGST, IGST), 7/7 deductions, ₹9,180 contested, 0 misses.
+- **Honest miss (designed):** T38. A real but faint, smudged stamp scores 0.22 against the 0.30 threshold, so the driver gets a needless retake request. The owner sees the photo; the retake passes and the bill is correct.
+- **T25 is now correct:** the Kannada remark is translated by MADLAD (`remark_en`) before it is classified (G-P3). In live mode it depends on MADLAD quality; the scorecard notes this.
+- **Gold faults:** see §14.5.
+- **Synthetic worlds:**
+  - "Ramesh Roadlines" (PAN AHKPR4821L, Udyam micro, RCM). Shippers:
+    - Malnad FMCG Distributors Pvt Ltd (kn, 45 days, ₹1,500/day detention).
+    - Dharwad Cement Traders (hi, 30 days, per tonne, no detention terms, late declaration).
+    - Krishna Agro Fertilisers Ltd (en, 60 days → capped at 45, detention on a scale).
+    - Each has a TAN for Form 168.
+  - "Basava Logistics" (firm, GST-registered, FCM18, Annexure V filed Feb 2026 for 2026-27, 9 trucks). Shippers: Tumakuru Steel (Karnataka) and Kolhapur Sugar (Maharashtra).
+  - All of it is invented; the GSTINs carry valid checksums.
 
 ## 9. Not yet verified / open items
 
@@ -205,11 +209,14 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 - **Kannada OCR:** no SIE OCR model lists Kannada. Run `make smoke-sie` with real photos in `data/real/photos/`.
 - **Synthetic voice notes are tones**, so live Whisper gets nothing from them. Detention still brackets via text + gate pass + POD time. Real voice notes go in `data/real/voice/*_kn.ogg|*_hi.ogg`.
 - Code gaps (from `knowledge/gaps.md`):
-  - G-P2: remittance layouts beyond the SAP-like one.
-  - G-P3: translate non-English remarks.
-  - G-P4: WhatsApp template messages outside the 24-hour window.
-  - G-P5: Alembic migrations and row-level security on child tables.
-  - G-P6: Form 168 intake.
+  - G-P2: remittance layouts beyond the SAP-like one (out of scope for demo v1).
+  - G-P3: **closed** (MADLAD `remark_en` before classifying).
+  - G-P4: WhatsApp template messages outside the 24-hour window (out of scope).
+  - G-P5: Alembic migrations and row-level security on child tables (out of scope).
+  - G-P6: **closed** (Form 168 upload → reconciliation → TDS_NOT_IN_168 follow-up).
+- G-B19 (new): place of supply and the CGST+SGST / IGST split were entered from memory (`gst.gta.place_of_supply`, status background).
+- Live Claude through Azure AI Foundry is wired (`LLM_PROVIDER=foundry`) but has not been called with real credentials yet.
+- Known behaviour to decide on: an overdue-bill case keeps its follow-up timer after the payment arrives (T07 gets a polite nudge and a statement before it is paid; nothing closes the case when it is paid).
 - Legal gaps: the Gazette wording of the ITA 2025 sections; no prescribed declaration form; GST on detention unresolved; s.16 interest rate basis (appointed day vs running); the MSMED amendment commencement date.
 
 ## 10. How to run
@@ -218,12 +225,23 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 cp .env.example .env && make install && make data && make test && make scorecard
 make dashboard-build && make api            # http://localhost:8000
 make smoke-sie                              # needs SIE_API_KEY (or SIE_BASE_URL); cold starts can take minutes
-make smoke-llm                              # needs ANTHROPIC_API_KEY
+make smoke-llm                              # needs ANTHROPIC_API_KEY, or the Foundry settings below
+make scorecard-fcm                          # the forward-charge operator (data/gold_fcm)
 make live-read                              # SIE live, Claude mocked, trips T11 T16 T20 T26
 make live-trips                             # both live, trips T11 T16 T20 T24
-make live-all                               # both live, all 30
+make live-all                               # both live, all 38
 make up                                     # docker: Postgres + MinIO + API + worker
 ```
+
+**Claude through Azure AI Foundry** (in `.env`; see README §3):
+```
+LLM_MODE=live
+LLM_PROVIDER=foundry
+ANTHROPIC_FOUNDRY_RESOURCE=<resource>     # or ANTHROPIC_FOUNDRY_BASE_URL=https://<resource>.services.ai.azure.com/anthropic
+ANTHROPIC_FOUNDRY_API_KEY=<key>           # empty -> Entra ID via DefaultAzureCredential (pip install -e ".[azure]")
+CLAUDE_DEPLOYMENT=<deployment name>       # overrides knowledge/agents.yaml model
+```
+`make smoke-llm` prints the provider, resource and deployment, then makes one tool call.
 
 ## 11. Conventions to keep
 
@@ -234,14 +252,16 @@ make up                                     # docker: Postgres + MinIO + API + w
 - New agent behaviour: tools stay read-only; the submit tool's judge returns problems; amounts come from the verifier.
 - Inline jobs dispatched inside a job run after it commits (avoids SQLite locks; correct on Postgres too).
 - Time comes from `domain/clock` (injectable for the simulator); stored datetimes are aware (IST for display).
-- Any change that touches verdicts or amounts: rerun `make scorecard`; the gold regression test pins 17/18 and the other totals.
+- Any change that touches verdicts or amounts: rerun `make scorecard` and `make scorecard-fcm`; the gold regression tests pin the totals in §8.
+- Gold answer keys are plain arithmetic in `data/generate/` (constants may be read from `knowledge/`), never computed by calling the verifier.
+- Clerk and owner actions in the gold sets are simulator events: `gstr1_reported`, `owner_claims_interest`, and uploads in `gold/uploads/<name>` (e.g. `F168`).
 
 ## 12. Suggested next steps (in order)
 
 1. Read the Track 1 brief and judging criteria; adjust scope if needed.
 2. `make smoke-sie` with real bilty/POD photos and Kannada/Hindi voice notes; fix response parsing; record results in `MODELS.md`.
 3. `make smoke-llm`, then `make live-trips`; read the blocked drafts and agent logs; tune prompts in `src/podpay/agents/prompts/`.
-4. Close G-P3 (MADLAD translation of remarks before classifying) and rerun the scorecard. The T25 honest miss should disappear in live mode; keep it in the story.
+4. Run `make live-read` and check T25 (G-P3 is closed in mock: MADLAD must read the Kannada remark) and T38 (the faint-stamp honest miss) against the live detector.
 5. Demo polish: the 5-minute script (the mess → POD retake in Kannada → bill with detention → short remittance contested with a Hindi/English reply → scorecard + one-line model swap).
 6. Business validation, after the hackathon (see §13).
 
@@ -321,8 +341,8 @@ Verdicts: contest | accept | partial (contest the excess) | review | follow_up.
 ### 14.5 Gold trips at a glance (data/gold/trips/Txx/expected.yaml is the answer key)
 | Trips | Fault | Expected |
 | --- | --- | --- |
-| T01–T06, T08–T10 | clean (cement trips carry 1% TDS → TDS_VALID accept) | bill, paid |
-| T07 | clean, paid at day 56 on 60-day terms | MSMED_INTEREST_OMITTED review (s.15 caps at 45) |
+| T01–T06, T08–T10 | clean (cement trips carry 1% TDS → TDS_VALID accept) | bill, paid; T01's bill carries no declaration |
+| T07 | clean, paid at day 56 on 60-day terms | MSMED_INTEREST_OMITTED review (s.15 caps at 45); the owner then clicks Claim interest → s.16 notice, interest within ₹1 of the key, statement attached |
 | T11–T13 | POD missing stamp | retake request, then pass and bill |
 | T14–T15 | POD shows the wrong LR | review lr_mismatch, no bill |
 | T16, T18 | detention (FMCG, ₹1,500/day) | bill line ₹3,000, paid |
@@ -331,20 +351,42 @@ Verdicts: contest | accept | partial (contest the excess) | review | follow_up.
 | T20–T22 | 2% TDS on an exempt operator | TDS_EXEMPT_DECLARED contest in full |
 | T23 | 2% TDS, cement declaration late | TDS_WRONG_RATE partial (1%) |
 | T24 | shortage, clean POD | SHORTAGE_POD_CLEAN contest ₹4,800; shipper asks for the POD → follow-up |
-| T25 | Kannada remark "4 bags less" | expected accept; system → review (**honest miss**) |
+| T25 | Kannada remark "4 ಚೀಲ ಕಡಿಮೆ" | MADLAD → "4 bags less" → SHORTAGE_POD_REMARK accept (live depends on MADLAD) |
 | T26 | POD remark "3 cartons short" | SHORTAGE_POD_REMARK accept |
 | T27 | cement 50 kg short (0.2%) | TDS_VALID accept + SHORTAGE_WITHIN_TOLERANCE contest ₹350 |
 | T28 | "Adj against previous bill, LR 4410" | CROSS_LR_ADJUSTMENT review |
 | T29 / T30 | unreadable POD / unreadable LR | review low_confidence (T30 still bills) |
+| T31 | "Unloading charges" ₹1,200; the consignee bears hamali | HAMALI_UNLOADING contest |
+| T32 | late penalty ₹2,000, delivered within the agreed days | LATE_DELIVERY_PENALTY contest |
+| T33 | 48 h late (breakdown) + 1 detention day; penalty = freight + ₹1,000 | LATE_DELIVERY_PENALTY partial ₹1,000 (s.10(2) cap) |
+| T34 | "NEFT charges" ₹50 | PAYMENT_CHARGES accept |
+| T35 | cement: 2% TDS + hamali ₹900 + NEFT ₹25 | partial / contest / accept; ONE reply naming D1 and D2 only |
+| T36 | FMCG, billed after T20's remittance | bill carries the s.393(4) declaration ("attached because …") |
+| T37 | fertiliser with detention, billed after T17's remittance | bill carries the detention timestamp sheet |
+| T38 | faint, smudged stamp (detector 0.22 < 0.30) | **honest miss**: needless retake request; the retake passes, bill correct |
+| F168 (upload) | the clerk uploads Form 168 on 3 Feb 2027 (after the Q3 Form 140 due date); T06's ₹225 TDS is missing | one TDS_NOT_IN_168 follow_up ₹225 on T06, draft asks for Form 140 correction + Form 131; no flag for the matching payers |
+
+**Forward-charge set `data/gold_fcm` (Basava Logistics, FCM18):**
+| Trip | Scenario | Expected |
+| --- | --- | --- |
+| F01 | Karnataka shipper, freight ₹50,000 | tax invoice: CGST ₹4,500 + SGST ₹4,500; TDS_VALID accept (2% of freight) |
+| F02 | Maharashtra shipper, freight ₹40,000 | tax invoice: IGST ₹7,200; TDS_VALID accept |
+| F03 | TDS at 2% of the GST-inclusive total | TDS_ON_GST partial ₹180 (2% of the GST) |
+| F04 | GST withheld "pending GSTR-1", invoice not yet reported | GST_WITHHELD_PENDING_FILING follow_up ₹7,200 |
+| F05 | same, after the clerk ticks "reported in GSTR-1" | GST_WITHHELD_PENDING_FILING contest ₹9,000 |
 
 Driver phones +919845000101–104 (kn, kn, hi, hi). Shipper contacts +919900000201–203. Owner +910000000001.
+Basava: drivers +919845000201–202, shippers +919900000301–302, owner +910000000002.
 
 ### 14.6 Five-minute demo script
-1. **The mess (30 s):** a WhatsApp export full of blurry photos, Kannada voice notes and a remittance.
-2. **Prevent at delivery (60 s):** T11's POD has no stamp → a Kannada retake request (with its English gloss) → the owner approves → the retake passes.
-3. **The bill (60 s):** T16's bill with a ₹3,000 detention line the owner didn't know he could claim; clicking the line shows the gate pass, voice note and POD time. FASTag only corroborates.
-4. **Recover (90 s):** time-lapse. T20 short by 2% TDS → the declaration under s.393(4) is attached → the reply cites the rule, with no number typed by Claude. T24 shortage contested with the clean POD; T26 accepted because the POD records it. Show one blocked draft (the checker caught a typed number).
-5. **Proof (60 s):** the scorecard, cost per trip (SIE vs Claude), the T25 honest miss and how review caught it, and a one-line model swap.
+1. **The mess (20 s):** a WhatsApp export full of blurry photos, Kannada voice notes and a remittance.
+2. **Retake at delivery (40 s):** T11's POD has no stamp → a Kannada retake request (with its English gloss) → the owner approves → the retake passes. Mention T38: a faint stamp the detector misses (the honest miss).
+3. **Bill with detention (40 s):** T16's bill with a ₹3,000 detention line. Clicking the line shows the gate pass, voice note and POD time; FASTag only corroborates.
+4. **Tailored packet (30 s):** T37's bill goes out with a timestamp sheet, "attached because this payer disputed detention before". T36 carries the s.393(4) declaration because the payer deducted TDS despite it (T20).
+5. **Multi-line deduction reply (50 s):** Deductions demo tab, T35. Wrong TDS is a partial, hamali is contested, NEFT charges are accepted. ONE reply names only the contested lines, with no number typed by Claude. Show one blocked draft if live.
+6. **Form 168 shortfall (30 s):** the clerk uploads Form 168. The reconciliation table shows the cement dealer ₹225 short for Q3 → a follow-up asking for the Form 140 correction and Form 131.
+7. **Owner-triggered interest (30 s):** T07 was paid 11 days late. Claim interest → an s.16 notice with the statement attached (₹108.67), waiting for approval; ODR is never mentioned.
+8. **Proof (40 s):** the scorecard (per-tag table, ₹ recovered, 0 unapproved sends), `make scorecard-fcm` for a GST-registered operator, and a one-line model swap.
 
 ### 14.7 Troubleshooting
 - **SIE first call slow or timing out:** Serverless cold start. `SIE_TIMEOUT_S=600`; results are cached in `runs/.sie_cache/`.
@@ -357,7 +399,7 @@ Driver phones +919845000101–104 (kn, kn, hi, hi). Shipper contacts +9199000002
 ### 14.8 Ready-made prompts for Claude Code
 - "Read CLAUDE.md and knowledge/gaps.md, run `make test` and `make scorecard`, and tell me the state."
 - "Run `make smoke-sie`, fix any reply-parsing errors in src/podpay/read/sie_client.py, and keep the mock tests green."
-- "Implement G-P3: translate non-English POD remarks with MADLAD before remark_type(); add a test; rerun the scorecard."
+- "Run `LLM_PROVIDER=foundry make smoke-llm`, then `make live-trips`; summarise blocked drafts and agent tool logs."
 - "Add a second remittance layout parser (Tally/Excel export) to deductions/remittance.py, with tests."
 - "Run `make live-trips` and summarise blocked drafts and agent tool logs; propose prompt changes."
 

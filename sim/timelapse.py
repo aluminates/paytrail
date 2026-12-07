@@ -1,7 +1,7 @@
 """Time-lapse simulator: replays the gold trips' WhatsApp messages on one shared clock, through
 the same webhook path as production, with an owner persona that approves drafts.
 
-  python -m sim.timelapse                    # all 30 trips, mock SIE + mock LLM (from .env)
+  python -m sim.timelapse                    # all gold trips and uploads, mock SIE + mock LLM (from .env)
   python -m sim.timelapse --trips T16 T20    # a subset
   python -m sim.timelapse --no-approve       # leave every draft waiting (see the approval queue)
 

@@ -19,7 +19,7 @@ validate:           ## check the knowledge base
 test: validate      ## offline tests (mock SIE + mock LLM)
 	$(PY) -m pytest
 
-sim: data           ## replay all 30 trips through the webhook (uses .env modes)
+sim: data           ## replay all 38 trips through the webhook (uses .env modes)
 	$(PY) -m sim.timelapse
 
 scorecard: data     ## replay + score against the answer key; writes runs/<ts>/scorecard.md
@@ -52,7 +52,7 @@ live-read: data     ## SIE live, Claude mocked: measures reading quality on 4 tr
 live-trips: data    ## SIE + Claude live on 4 trips (retake, detention, TDS, shortage)
 	SIE_MODE=live LLM_MODE=live $(PY) -m eval.scorecard --trips T11 T16 T20 T24
 
-live-all: data      ## everything live on all 30 trips
+live-all: data      ## everything live on all 38 trips
 	SIE_MODE=live LLM_MODE=live $(PY) -m eval.scorecard
 
 up:                 ## Postgres + MinIO + API + worker in Docker

@@ -1,4 +1,4 @@
-"""The synthetic world: one operator (Ramesh, 4 trucks, Hubballi), three shippers, 30 trips with
+"""The synthetic world: one operator (Ramesh, 4 trucks, Hubballi), three shippers, 38 trips with
 known faults. Every name, PAN, GSTIN and number here is invented. GSTINs carry valid checksums.
 
 Amounts are in paise. Expected outcomes are derived here by plain arithmetic, independently of

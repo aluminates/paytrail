@@ -1,4 +1,4 @@
-"""Generate the seed world and the 30-trip gold set.
+"""Generate the seed world and Ramesh's gold set (38 trips and a Form 168 upload).
 
   python -m data.generate.build            # writes data/seed/seed.json and data/gold/
   python -m data.generate.build --out DIR  # somewhere else (tests use a temp dir)
