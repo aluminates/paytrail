@@ -44,6 +44,7 @@ from podpay.domain.enums import DocType, MessageState, TripState
 from podpay.domain.models import ReadResult
 from podpay.knowledge import get_knowledge
 from podpay.observability.tracing import span
+from podpay.orchestrator import bill_refresh
 from podpay.orchestrator.jobs import dispatch
 from podpay.orchestrator.trip_state import EVENT_STATE, transition
 from podpay.outbox.approval import handle_button
@@ -81,6 +82,20 @@ def _save_document(session, msg: InboundMessage, result: ReadResult, model: str)
 
 def _event(session, trip_id: int, kind: str, ts, source: str, evidence_id: int | None, **data) -> None:
     session.add(TripEvent(trip_id=trip_id, type=kind, ts=ts, source=source, evidence_id=evidence_id, data=data))
+
+
+def _late_evidence(session, trip_id: int | None, evidence_id: int) -> None:
+    """New evidence on a trip whose bill is drafted but not sent: refresh the draft (Task D)."""
+    bill = repo.bill_for_trip(session, trip_id) if trip_id else None
+    if bill is not None and bill.status == "draft":
+        dispatch("refresh_bill", {"trip_id": trip_id, "evidence_id": evidence_id}, key=f"refresh_bill:{evidence_id}")
+
+
+def refresh_bill(trip_id: int, evidence_id: int) -> None:
+    k, gw = get_knowledge(), get_gateway()
+    with session_scope() as session, span("refresh_bill", trip_id=trip_id):
+        outcome = bill_refresh.refresh(session, session.get(Trip, trip_id), session.get(Evidence, evidence_id), k, gw)
+        log.info("refresh_bill trip %s evidence %s: %s", trip_id, evidence_id, outcome)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -138,6 +153,7 @@ def _process(session, msg: InboundMessage, k, gw) -> None:
             _event(session, msg.trip_id, intent, msg.received_at, "whatsapp_text", ev.id)
             if intent in EVENT_STATE:
                 transition(session, session.get(Trip, msg.trip_id), EVENT_STATE[intent], f"driver text: {intent}")
+        _late_evidence(session, msg.trip_id, ev.id)
     else:
         repo.open_review(session, f"inbound:{msg.provider_message_id}", "unknown_sender", msg.text[:300], msg.trip_id)
 
@@ -160,6 +176,7 @@ def _voice(session, msg: InboundMessage, data: bytes, media: Media, k, gw) -> No
             transition(session, session.get(Trip, msg.trip_id), EVENT_STATE[result.intent], f"voice note: {result.intent}")
     elif result.intent == "problem":
         repo.open_review(session, f"trip:{msg.trip_id}", "driver_problem", result.transcript_en or result.text, msg.trip_id)
+    _late_evidence(session, msg.trip_id, ev.id)
 
 
 def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str, mime: str | None = None) -> None:
@@ -191,7 +208,8 @@ def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str, mime:
         received = parse_datetime(f"{result.get('received_date', '')} {result.get('received_time', '')}".strip())
         if received:
             _event(session, trip.id, "pod_signed", received, "pod", ev.id)
-        transition(session, trip, TripState.DELIVERED, "POD received")
+        if repo.bill_for_trip(session, trip.id) is None:
+            transition(session, trip, TripState.DELIVERED, "POD received")
         session.flush()
         dispatch("verify_pod", {"trip_id": trip.id, "document_id": doc.id}, key=f"verify_pod:{doc.id}")
     elif result.doc_type == DocType.GATE_PASS:
@@ -199,6 +217,9 @@ def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str, mime:
             ts = parse_datetime(result.get(field))
             if ts:
                 _event(session, trip.id, kind, ts, "gate_pass", ev.id)
+        _late_evidence(session, trip.id, ev.id)
+    elif result.doc_type == DocType.WEIGHBRIDGE:
+        _late_evidence(session, trip.id, ev.id)
     elif result.doc_type in (DocType.LR, DocType.EWAY_BILL, DocType.INVOICE):
         if result.doc_type == DocType.LR:
             transition(session, trip, TripState.IN_TRANSIT, "LR photo received at dispatch")
@@ -234,7 +255,12 @@ def verify_pod(trip_id: int, document_id: int) -> None:
                            contract.requires_stamped_pod if contract else True)
         repo.save_checks(session, f"trip:{trip.id}", checks, k.version)
         outcome = pod_outcome(checks)
-        if outcome == "pass":
+        if outcome == "pass" and repo.bill_for_trip(session, trip.id) is not None:
+            # a POD retake after the bill was built: refresh the unsent draft, never a second bill
+            ev = session.scalars(select(Evidence).where(Evidence.document_id == doc.id)).first()
+            if ev is not None:
+                _late_evidence(session, trip.id, ev.id)
+        elif outcome == "pass":
             trip.accepted_on = parse_date(fields.get("received_date")) or clock.now().date()
             transition(session, trip, TripState.POD_VERIFIED, "POD passed all checks")
             session.flush()
@@ -539,6 +565,7 @@ HANDLERS = {
     "process_inbound": process_inbound,
     "verify_pod": verify_pod,
     "build_bill": build_bill,
+    "refresh_bill": refresh_bill,
     "process_remittance": process_remittance,
     "process_form168": process_form168,
     "shipper_reply": shipper_reply,

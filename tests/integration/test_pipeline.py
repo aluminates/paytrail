@@ -363,3 +363,86 @@ def test_garbled_pdf_goes_to_review(env):
     with session_scope() as s:
         details = [r.detail for r in s.scalars(select(ReviewItem).where(ReviewItem.reason == "low_confidence")).all()]
         assert any("PDF could not be opened" in d for d in details), details
+
+
+def test_late_gate_pass_reaches_the_waiting_bill_draft(env):
+    """T37: the gate pass arrives 15 minutes after the bill is drafted; the draft's timestamp sheet is
+    re-rendered in place, the old sheet is kept as superseded, and the owner is told the draft changed."""
+    from podpay.channel.provider import get_provider
+    from podpay.db import repositories as repo
+    from podpay.db.models import Evidence, Message, Trip
+    from podpay.db.session import session_scope
+
+    _run(env, ["T17", "T37"])  # T17's struck-off detention is why T37 carries a timestamp sheet
+    with session_scope() as s:
+        trip = s.scalars(select(Trip).where(Trip.code == "T37")).one()
+        msg = s.scalars(select(Message).where(Message.trip_id == trip.id, Message.loop == "bill")).one()
+        sheets = [s.get(Evidence, a) for a in msg.attachments if s.get(Evidence, a).data.get("role") == "timestamp_sheet"]
+        assert msg.state == "sent" and len(sheets) == 1
+        assert {"voice_note", "pod", "gate_pass"} <= set(sheets[0].data["sources"])
+        old = [s.get(Evidence, a).data for a in msg.superseded_attachments]
+        assert [d["role"] for d in old] == ["timestamp_sheet"] and "gate_pass" not in old[0]["sources"]
+        assert msg.history[-1]["note"] == "Timestamp sheet updated: gate pass added at 20:08"
+        bill = repo.bill_for_trip(s, trip.id)
+        assert bill.version == 1 and sum(line.amount for line in bill.lines if line.kind == "detention") == 150000
+        msg_id = msg.id
+    notes = [r["text"] for r in get_provider().sent if r["to"] == "+910000000001" and r["type"] == "text"]
+    assert any(n.startswith(f"Draft #{msg_id} (bill ") and "gate pass added at 20:08" in n for n in notes)
+
+
+def test_late_evidence_that_changes_detention_rebuilds_the_bill(env):
+    """An earlier release, bracketed by two new sources, shortens the wait: the unsent bill is not edited.
+    It is superseded by a new version with the new detention, drafted again, and the owner sees old -> new."""
+    from datetime import datetime
+
+    from podpay.channel.provider import get_provider
+    from podpay.db import repositories as repo
+    from podpay.db.models import Bill, Evidence, Message, Trip, TripEvent
+    from podpay.db.session import session_scope
+    from podpay.domain import clock
+    from podpay.domain.money import inr
+    from podpay.orchestrator.workflows import refresh_bill
+
+    from data.generate.load import load
+    from podpay.channel.mock_whatsapp import parse_mock_payload
+    from podpay.channel.webhook import ingest
+    from sim.timelapse import load_events, owner_approves, to_payload
+
+    load(env["seed"])
+    counters: dict[str, int] = {}
+    for code, event, folder in load_events(env["gold"], ["T17", "T37"]):
+        if code == "T37" and event.get("caption") == "Payment advice":
+            break  # stop before T37 is paid: its bill draft is still waiting for the owner
+        counters[code] = counters.get(code, 0) + 1
+        clock.set_now(datetime.fromisoformat(event["at"]))
+        ingest(parse_mock_payload(to_payload(code, counters[code], event, folder)))
+        if code == "T17":
+            owner_approves()
+    released = datetime.fromisoformat("2026-12-09T21:00:00+05:30")  # same evening, not next day
+    with session_scope() as s:
+        trip = s.scalars(select(Trip).where(Trip.code == "T37")).one()
+        old = repo.bill_for_trip(s, trip.id)
+        old_amount = sum(line.amount for line in old.lines if line.kind == "detention")
+        ev = Evidence(trip_id=trip.id, source="photo", ts=released, data={"role": "weighbridge_image"})
+        s.add(ev)
+        s.flush()
+        s.add(TripEvent(trip_id=trip.id, type="gate_out", ts=released, source="weighbridge", evidence_id=ev.id, data={}))
+        s.add(TripEvent(trip_id=trip.id, type="released", ts=released, source="whatsapp_text", evidence_id=ev.id, data={}))
+        trip_id, ev_id, old_id, old_no = trip.id, ev.id, old.id, old.bill_no
+    clock.set_now(datetime.fromisoformat("2026-12-10T20:30:00+05:30"))
+    refresh_bill(trip_id, ev_id)
+    clock.set_now(None)
+    with session_scope() as s:
+        old, new = s.get(Bill, old_id), repo.bill_for_trip(s, trip_id)
+        new_amount = sum(line.amount for line in new.lines if line.kind == "detention")
+        assert old.status == "superseded" and [line.amount for line in old.lines][1] == old_amount  # never edited
+        assert new.id != old.id and new.version == 2 and new.supersedes_id == old.id and new.bill_no == f"{old_no}-v2"
+        assert new_amount < old_amount and new.total == new.subtotal + new.gst
+        drafts = s.scalars(select(Message).where(Message.trip_id == trip_id, Message.loop == "bill")
+                           .order_by(Message.id)).all()
+        assert [m.state for m in drafts] == ["superseded", "awaiting_approval"]
+        assert drafts[-1].facts["bill_no"]["value"] == new.bill_no and not drafts[-1].problems
+        assert drafts[0].history[-1]["note"].startswith(f"Withdrawn: bill rebuilt as {new.bill_no}")
+    notes = [r["text"] for r in get_provider().sent if r["to"] == "+910000000001" and r["type"] == "text"]
+    assert any(n.startswith(f"Bill {old_no} was not sent: detention changed from {inr(old_amount)} to {inr(new_amount)}")
+               for n in notes)

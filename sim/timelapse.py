@@ -5,8 +5,11 @@ the same webhook path as production, with an owner persona that approves drafts.
   python -m sim.timelapse --trips T16 T20    # a subset
   python -m sim.timelapse --no-approve       # leave every draft waiting (see the approval queue)
 
-The owner persona approves every draft that passed the checks; for amounts above the review
-limit it first opens the evidence, as the real owner must. Nothing is sent without that step.
+The owner persona approves every draft that passed the checks once it has waited --review-minutes
+(default 30: the owner checks his phone, he does not sit on it), so evidence arriving in that window
+still reaches the draft (e.g. T37's gate pass). For amounts above the review limit it first opens the
+evidence, as the real owner must. Nothing is sent without that step; drafts still waiting when the
+replay ends are approved then.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select
@@ -34,6 +37,7 @@ from podpay.read.sie_client import get_gateway
 from podpay.settings import ROOT
 
 GOLD = ROOT / "data" / "gold"
+REVIEW_MINUTES = 30
 
 
 def load_events(gold: Path, trips: list[str] | None = None) -> list[tuple[str, dict, Path]]:
@@ -79,14 +83,22 @@ def owner_claims_interest(lr_no: str) -> None:
     claim_interest(bill_id=bill_id)
 
 
-def owner_approves() -> dict[str, int]:
+def owner_approves(until: datetime | None = None, review_minutes: int = REVIEW_MINUTES) -> dict[str, int]:
+    """Approve every waiting draft that is at least review_minutes old at `until` (None: all of them).
+    The clock is set to the moment the owner looks, so sent_at is realistic."""
     k, gw = get_knowledge(), get_gateway()
     cap = int(k.agents["review"]["max_auto_contest_inr"]) * 100
+    wait = timedelta(minutes=review_minutes)
     stats = {"approved": 0, "opened_evidence_first": 0, "refused": 0}
     with session_scope() as s:
         waiting = s.scalars(select(Message).where(Message.direction == "out",
-                                                  Message.state == MessageState.AWAITING_APPROVAL)).all()
+                                                  Message.state == MessageState.AWAITING_APPROVAL)
+                            .order_by(Message.created_at, Message.id)).all()
         for m in waiting:
+            looks_at = clock.aware(m.created_at) + wait
+            if until is not None and looks_at > until:
+                continue
+            clock.set_now(looks_at)
             if m.loop in ("deduction", "followup") and m.max_amount > cap:
                 outbox.open_evidence(s, m.id)
                 stats["opened_evidence_first"] += 1
@@ -98,12 +110,21 @@ def owner_approves() -> dict[str, int]:
     return stats
 
 
-def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GOLD, verbose: bool = False) -> dict:
+def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GOLD, verbose: bool = False,
+           review_minutes: int = REVIEW_MINUTES) -> dict:
     events = load_events(gold, trips)
     totals = {"events": 0, "approved": 0, "opened_evidence_first": 0, "refused": 0}
     counters: dict[str, int] = {}
+
+    def approvals(until: datetime | None) -> None:
+        if approve:
+            for key, value in owner_approves(until, review_minutes).items():
+                totals[key] += value
+
     for trip, event, folder in events:
-        clock.set_now(datetime.fromisoformat(event["at"]))
+        at = datetime.fromisoformat(event["at"])
+        approvals(at)
+        clock.set_now(at)
         counters[trip] = counters.get(trip, 0) + 1
         if event["type"] == "gstr1_reported":  # the clerk ticks the box on the dashboard
             mark_gstr1_reported(event["lr_no"])
@@ -113,11 +134,9 @@ def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GO
             ingest(parse_mock_payload(to_payload(trip, counters[trip], event, folder)))
         tick()
         totals["events"] += 1
-        if approve:
-            for key, value in owner_approves().items():
-                totals[key] += value
         if verbose:
             print(f"{event['at']}  {trip}  {event['type']:5}  {event.get('file') or event.get('text', '')[:50]}")
+    approvals(None)
     clock.set_now(None)
     return totals
 
@@ -127,11 +146,12 @@ def main() -> None:
     parser.add_argument("--trips", nargs="*")
     parser.add_argument("--no-approve", action="store_true")
     parser.add_argument("--no-reset", action="store_true")
+    parser.add_argument("--review-minutes", type=int, default=REVIEW_MINUTES, help="how long a draft waits for the owner")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     if not args.no_reset:
         print(load_seed(ROOT / "data" / "seed" / "seed.json"))
-    print(replay(args.trips, approve=not args.no_approve, verbose=args.verbose))
+    print(replay(args.trips, approve=not args.no_approve, verbose=args.verbose, review_minutes=args.review_minutes))
 
 
 if __name__ == "__main__":

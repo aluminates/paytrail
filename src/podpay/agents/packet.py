@@ -50,6 +50,14 @@ def unusual(session: Session, shipper: Shipper) -> bool:
     return (p.get("dispute_rate") or 0) >= 0.3
 
 
+def packet_attachments(session: Session, bill: Bill, trip: Trip, contract: Contract | None, k: Knowledge):
+    """The payer's tailoring plus the fixed attachments (POD, LR), in the order they are sent."""
+    ev = repo.evidence_map(session, trip.id)
+    tailored = tailor(session, bill, trip, contract, k)
+    base = [ev[r] for r in ("pod_image", "lr_image") if r in ev]
+    return tailored, base + [a for a in tailored.attachments if a not in base]
+
+
 def run_packet(session: Session, bill: Bill, trip: Trip, k: Knowledge, gateway: SIEGateway,
                feedback: str | None = None) -> Message | None:
     shipper = session.get(Shipper, trip.shipper_id)
@@ -59,13 +67,11 @@ def run_packet(session: Session, bill: Bill, trip: Trip, k: Knowledge, gateway: 
     contract = contract_for(session, trip)
     facts = bill_facts(session, bill, trip, shipper, contract)
     ev = repo.evidence_map(session, trip.id)
-    tailored = tailor(session, bill, trip, contract, k)
+    tailored, base_attach = packet_attachments(session, bill, trip, contract, k)
     if tailored.hold:
         bill.status, bill.hold_reason = "held", tailored.hold
         repo.open_review(session, f"bill:{bill.id}", "bill_held", tailored.hold, trip.id)
         return None
-    base_attach = [ev[r] for r in ("pod_image", "lr_image") if r in ev]
-    base_attach += [a for a in tailored.attachments if a not in base_attach]
     allowed_ids = evidence_ids_for_trip(session, trip.id) | set(tailored.attachments)
     decl = declaration_evidence(session, operator.id, shipper.id, tax_year(bill.bill_date))
     if decl:

@@ -25,6 +25,7 @@ from data.generate.load import load as load_seed
 from podpay.db import repositories as repo
 from podpay.db.models import Case, Deduction, Document, Evidence, Message, ReviewItem, Trip
 from podpay.db.session import session_scope
+from podpay.domain.enums import MessageState
 from podpay.domain.money import inr
 from podpay.knowledge import get_knowledge
 from podpay.observability.run_report import report
@@ -179,8 +180,11 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                     miss("reply", f"{len(replies)} replies naming {named}; expected one naming {exp['reply_lines']}")
             if exp.get("packet") and bill is not None:  # bill tailoring (bill_packet.yaml)
                 m["packets_expected"] += 1
-                bill_msg = s.scalars(select(Message).where(Message.trip_id == trip.id, Message.loop == "bill")).first()
-                roles = {(s.get(Evidence, a).data or {}).get("role") for a in (bill_msg.attachments if bill_msg else [])}
+                bill_msg = s.scalars(select(Message).where(Message.trip_id == trip.id, Message.loop == "bill",
+                                                           Message.state != MessageState.SUPERSEDED)
+                                     .order_by(Message.id.desc())).first()
+                attached = [s.get(Evidence, a) for a in (bill_msg.attachments if bill_msg else [])]
+                roles = {(e.data or {}).get("role") for e in attached}
                 want, avoid = set(exp["packet"].get("must_attach", [])), set(exp["packet"].get("must_not_attach", []))
                 reasons = (bill_msg.facts or {}).get("_tailoring", []) if bill_msg else []
                 if bill_msg and want <= roles and not avoid & roles and (reasons or not want):
@@ -188,6 +192,14 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                 else:
                     miss("bill packet", f"attachments {sorted(r for r in roles if r)} (reasons {reasons}); "
                                         f"expected {sorted(want)} and not {sorted(avoid)}")
+                if exp["packet"].get("sheet_lists"):  # the sheet sent must list late evidence too (e.g. T37's gate pass)
+                    m["sheets_expected"] += 1
+                    listed = {src for e in attached if (e.data or {}).get("role") == "timestamp_sheet"
+                              for src in (e.data or {}).get("sources", [])}
+                    if set(exp["packet"]["sheet_lists"]) <= listed:
+                        m["sheets_complete"] += 1
+                    else:
+                        miss("timestamp sheet", f"sheet lists {sorted(listed)}; expected {sorted(exp['packet']['sheet_lists'])}")
             if exp.get("honest_miss"):
                 row["honest_miss"] = exp["honest_miss"]
             if exp.get("live_note"):
@@ -280,6 +292,7 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
         "routed_to_human_review": pct(m["review_routed"], m["review_expected"]),
         "bills_correct": pct(m["bills_correct"], m["bills_expected"]),
         "bill_packets_tailored": pct(m["packets_correct"], m["packets_expected"]),
+        "timestamp_sheets_with_late_evidence": pct(m["sheets_complete"], m["sheets_expected"]),
         "msmed_interest_found": pct(m["msmed_found"], m["msmed_expected"]),
         "interest_claims_correct": pct(m["interest_claims_correct"], m["interest_claims_expected"]),
         "follow_up_replies_handled": pct(m["replies_correct"], m["replies_expected"]),

@@ -143,7 +143,9 @@ TRIPS: list[TripSpec] = [
     TripSpec("T36", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(12, 8), 2, 0, pay_days=30,
              extras={"packet": {"must_attach": ["declaration"]}}),
     TripSpec("T37", "fertiliser_co", "Hubballi-Davanagere", "unclaimed_detention", _d(12, 9), 3, 1, pay_days=40,
-             extras={"packet": {"must_attach": ["timestamp_sheet"]}}),
+             extras={"packet": {"must_attach": ["timestamp_sheet"],
+                                # the gate pass arrives after the bill is drafted: the sheet sent must still list it
+                                "sheet_lists": ["voice_note", "pod", "gate_pass"]}}),
     # honest miss (known limit)
     TripSpec("T38", "fmcg_distributor", "Hubballi-Belagavi", "faint_stamp", _d(11, 13), 2, 2, pay_days=34),
 ]

@@ -240,7 +240,9 @@ class Bill(Base):
     subtotal: Mapped[int] = mapped_column(BigInteger)
     gst: Mapped[int] = mapped_column(BigInteger, default=0)
     total: Mapped[int] = mapped_column(BigInteger)
-    status: Mapped[str] = mapped_column(String(15), default="draft")  # draft | held | submitted | paid
+    status: Mapped[str] = mapped_column(String(15), default="draft")  # draft | held | submitted | paid | superseded
+    version: Mapped[int] = mapped_column(Integer, default=1)  # >1: rebuilt before sending (late evidence)
+    supersedes_id: Mapped[int | None] = mapped_column(Integer)  # the unsent bill this version replaces
     place_of_supply: Mapped[str | None] = mapped_column(String(2))  # GST state code of the recipient
     gstr1_reported: Mapped[bool] = mapped_column(Boolean, default=False)  # forward charge: invoice in our GSTR-1
     hold_reason: Mapped[str | None] = mapped_column(Text)
@@ -342,6 +344,8 @@ class Message(Base):
     gloss_en: Mapped[str | None] = mapped_column(Text)
     facts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     attachments: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    superseded_attachments: Mapped[list[Any]] = mapped_column(JSON, default=list)  # replaced before sending
+    history: Mapped[list[Any]] = mapped_column(JSON, default=list)  # {"at", "note"}: changes while waiting
     state: Mapped[str] = mapped_column(String(20), default="drafted")
     problems: Mapped[list[Any]] = mapped_column(JSON, default=list)
     loop: Mapped[str] = mapped_column(String(15))

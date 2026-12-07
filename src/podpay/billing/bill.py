@@ -30,13 +30,15 @@ def freight_amount(trip: Trip, contract: Contract) -> int:
 
 def next_bill_no(session: Session, operator: Operator) -> str:
     year = tax_year(clock.now().date())
-    count = session.scalar(select(func.count(Bill.id))) or 0
+    count = session.scalar(select(func.count(Bill.id)).where(Bill.version == 1)) or 0  # versions reuse a number
     initials = "".join(w[0] for w in operator.name.split()[:2]).upper()
     return f"{initials}/{year}/{count + 1:04d}"
 
 
 def build_bill(session: Session, trip: Trip, detention: DetentionResult | None, k: Knowledge,
-               evidence: dict[str, int]) -> tuple[Bill, TaxDecision]:
+               evidence: dict[str, int], supersedes: Bill | None = None) -> tuple[Bill, TaxDecision]:
+    """supersedes: an unsent bill rebuilt because late evidence changed an amount. The new version
+    keeps its number with a version suffix, so the invoice series has no gap."""
     operator = session.get(Operator, trip.operator_id)
     shipper = session.get(Shipper, trip.shipper_id)
     contract = contract_for(session, trip)
@@ -66,7 +68,10 @@ def build_bill(session: Session, trip: Trip, detention: DetentionResult | None, 
         lines.append(BillLine(kind="gst", tax_head=head, description=f"{head.upper()} {rate * 100:g}% ({decision.mode})",
                               quantity=1, rate=amount, amount=amount, evidence_ids=[]))
     gst = sum(amount for _, _, amount in heads)
-    bill = Bill(trip_id=trip.id, bill_no=next_bill_no(session, operator), bill_date=today, tax_mode=decision.mode,
+    version = supersedes.version + 1 if supersedes else 1
+    bill_no = f"{supersedes.bill_no.split('-v')[0]}-v{version}" if supersedes else next_bill_no(session, operator)
+    bill = Bill(trip_id=trip.id, bill_no=bill_no, version=version, supersedes_id=supersedes.id if supersedes else None,
+                bill_date=today, tax_mode=decision.mode,
                 tax_note=decision.note, subtotal=subtotal, gst=gst, total=subtotal + gst, status="draft",
                 place_of_supply=place_of_supply, knowledge_version=k.version, lines=lines)
     if decision.flag_owner:

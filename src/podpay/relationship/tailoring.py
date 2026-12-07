@@ -63,7 +63,7 @@ def timestamp_sheet(session: Session, bill: Bill, trip: Trip, contract: Contract
                                  "shipper": session.get(Shipper, trip.shipper_id),
                                  "free_time": contract.free_time_hours if contract else ""})
     return store_document(session, trip.id, html, f"Detention timestamp sheet LR {trip.lr_no}", "timestamp_sheet",
-                          bill_id=bill.id)
+                          bill_id=bill.id, sources=sorted({e["source"] for e in events}))
 
 
 def tailor(session: Session, bill: Bill, trip: Trip, contract: Contract | None, k: Knowledge) -> Tailoring:
