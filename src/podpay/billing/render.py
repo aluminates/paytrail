@@ -36,3 +36,7 @@ def to_pdf(html: str, out: Path) -> Path | None:
 
 def interest_statement_html(context: dict[str, Any]) -> str:
     return _env.get_template("interest_statement.html").render(**context)
+
+
+def timestamp_sheet_html(context: dict[str, Any]) -> str:
+    return _env.get_template("timestamp_sheet.html").render(**context)

@@ -50,6 +50,7 @@ function Approvals() {
           <pre>{m.text || m.template}</pre>
           {m.gloss_en && <div className="gloss">English: {m.gloss_en}</div>}
           {m.problems?.length > 0 && <div className="err">{m.problems.join("; ")}</div>}
+          {m.tailoring?.length > 0 && <div className="meta">Attached because: {m.tailoring.join("; ")}</div>}
           {m.attachments?.length > 0 && (
             <div className="meta">Attachments: {m.attachments.map((a) => <a key={a} href={`/api/evidence/${a}`} target="_blank" onClick={() => post(`/messages/${m.id}/open-evidence`)}>E{a} </a>)}</div>
           )}

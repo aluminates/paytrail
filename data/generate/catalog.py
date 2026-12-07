@@ -96,7 +96,8 @@ def _d(m: int, d: int) -> date:
 
 TRIPS: list[TripSpec] = [
     # clean
-    TripSpec("T01", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(10, 1), 0, 0, pay_days=33),
+    TripSpec("T01", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(10, 1), 0, 0, pay_days=33,
+             extras={"packet": {"must_not_attach": ["declaration"]}}),  # no TDS dispute yet: plain bill
     TripSpec("T02", "fmcg_distributor", "Hubballi-Belagavi", "clean", _d(10, 3), 1, 1, pay_days=36),
     TripSpec("T03", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(10, 6), 2, 2, pay_days=31),
     TripSpec("T04", "fmcg_distributor", "Hubballi-Belagavi", "clean", _d(10, 8), 3, 3, pay_days=40),
@@ -132,6 +133,11 @@ TRIPS: list[TripSpec] = [
     TripSpec("T28", "fertiliser_co", "Hubballi-Davanagere", "cross_lr_adjustment", _d(11, 9), 3, 3, pay_days=40),
     TripSpec("T29", "fmcg_distributor", "Hubballi-Bengaluru", "unreadable_pod", _d(11, 10), 0, 0),
     TripSpec("T30", "cement_dealer", "Bagalkot-Hubballi", "unreadable_lr", _d(11, 12), 1, 1, pay_days=25),
+    # bill tailoring: after T20 (TDS despite the declaration) and T17 (detention struck off)
+    TripSpec("T36", "fmcg_distributor", "Hubballi-Bengaluru", "clean", _d(12, 8), 2, 0, pay_days=30,
+             extras={"packet": {"must_attach": ["declaration"]}}),
+    TripSpec("T37", "fertiliser_co", "Hubballi-Davanagere", "unclaimed_detention", _d(12, 9), 3, 1, pay_days=40,
+             extras={"packet": {"must_attach": ["timestamp_sheet"]}}),
     # honest miss (known limit)
     TripSpec("T38", "fmcg_distributor", "Hubballi-Belagavi", "faint_stamp", _d(11, 13), 2, 2, pay_days=34),
 ]

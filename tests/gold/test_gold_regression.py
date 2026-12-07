@@ -10,7 +10,8 @@ def test_gold_scorecard(env):
     replay(None, approve=True, gold=env["gold"])
     card = score(env["gold"], None)
     s = card["summary"]
-    assert s["bills_correct"].startswith("28/28")
+    assert s["bills_correct"].startswith("30/30")
+    assert s["bill_packets_tailored"].startswith("3/3")  # T01 plain; T36 declaration; T37 timestamp sheet
     assert s["pod_issues_caught_at_delivery"].startswith("3/3")
     assert s["routed_to_human_review"].startswith("7/7")
     assert s["deductions_correctly_judged"].startswith("18/18")  # T25: Kannada remark translated first

@@ -225,7 +225,7 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
     expected: dict = {"trip": spec.code, "lr_no": spec.lr_no, "shipper": spec.shipper, "fault": spec.fault,
                       "pod": {"pod_missing_stamp": "retake_then_pass", "lr_mismatch": "review",
                               "unreadable_pod": "review"}.get(spec.fault, "pass"),
-                      "live_note": None,
+                      "live_note": None, "packet": spec.extras.get("packet"),
                       "review_reasons": {"lr_mismatch": ["lr_mismatch"], "unreadable_pod": ["low_confidence"],
                                          "unreadable_lr": ["low_confidence"], "detention_no_terms": ["detention_goodwill"],
                                          "cross_lr_adjustment": ["deduction_review"],

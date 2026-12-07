@@ -88,6 +88,21 @@ def main() -> int:
         if spec.get("family") not in families:
             errors.append(f"deductions:{tag} family {spec.get('family')} not in meta.families")
 
+    # bill tailoring rules: known tags, attachment kinds and conditions
+    packet = load(ROOT / "playbooks" / "bill_packet.yaml")
+    kinds = {"declaration", "pod_image", "weighbridge_image", "gate_pass_image", "timestamp_sheet"}
+    for name, spec in packet["rules"].items():
+        for tag in spec.get("from_tags", []):
+            if tag not in playbook["tags"]:
+                errors.append(f"bill_packet:{name} unknown tag {tag}")
+        for kind in spec.get("attach", []):
+            if kind not in kinds:
+                errors.append(f"bill_packet:{name} unknown attachment {kind}")
+        if spec.get("only_if") not in (None, "bill_has_detention", "pod_unstamped"):
+            errors.append(f"bill_packet:{name} unknown condition {spec.get('only_if')}")
+        if not spec.get("reason"):
+            errors.append(f"bill_packet:{name} has no reason")
+
     # format self-tests from documents.yaml
     g = rules_by_file["documents.yaml"]["rules"]["doc.gstin"]
     for ok in g["checksum"]["test_pass"]:

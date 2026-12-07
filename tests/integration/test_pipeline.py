@@ -206,3 +206,26 @@ def test_owner_claims_interest_on_a_late_paid_bill(env):
         assert all(p in notice.template for p in ("{{fact:interest}}", "{{fact:due_date}}", "{{fact:days_late}}"))
         assert notice.facts["interest"]["value"] < 50_000  # under the Rs 500 automatic minimum, still drafted
         assert s.get(Evidence, notice.attachments[0]).data["role"] == "interest_statement"
+
+
+def test_bill_tailoring_rules(env):
+    from podpay.billing.bill import contract_for
+    from podpay.db import repositories as repo
+    from podpay.db.models import Trip
+    from podpay.db.session import session_scope
+    from podpay.knowledge import get_knowledge
+    from podpay.relationship.tailoring import tailor
+
+    _run(env, ["T01", "T20"])  # T20: the FMCG payer deducts TDS despite the declaration
+    k = get_knowledge()
+    with session_scope() as s:
+        trip = s.scalars(select(Trip).where(Trip.code == "T01")).one()
+        bill, contract = repo.bill_for_trip(s, trip.id), contract_for(s, trip)
+        first = tailor(s, bill, trip, contract, k)
+        decl = repo.declaration_for(s, trip.operator_id, trip.shipper_id, "2026-27")["evidence_id"]
+        assert decl in first.attachments and any("declaration" in r for r in first.reasons) and not first.hold
+        contract.requires_original_pod = True
+        assert tailor(s, bill, trip, contract, k).courier_note
+        pod, _ = repo.latest_doc(s, trip.id, "pod")
+        pod.stamp_score = 0.0
+        assert "stamped POD" in tailor(s, bill, trip, contract, k).hold

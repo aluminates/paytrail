@@ -27,6 +27,7 @@ class Knowledge:
     rules: dict[str, dict[str, Any]] = field(default_factory=dict)
     rule_file: dict[str, str] = field(default_factory=dict)
     playbook: dict[str, Any] = field(default_factory=dict)
+    bill_packet: dict[str, Any] = field(default_factory=dict)
     extraction: dict[str, Any] = field(default_factory=dict)
     models: dict[str, Any] = field(default_factory=dict)
     agents: dict[str, Any] = field(default_factory=dict)
@@ -105,6 +106,7 @@ def load_knowledge(root: Path) -> Knowledge:
             k.rules[rule_id] = rule
             k.rule_file[rule_id] = path.name
     k.playbook = yaml.safe_load((root / "playbooks" / "deductions.yaml").read_text(encoding="utf-8"))
+    k.bill_packet = yaml.safe_load((root / "playbooks" / "bill_packet.yaml").read_text(encoding="utf-8"))
     k.extraction = yaml.safe_load((root / "extraction.yaml").read_text(encoding="utf-8"))
     k.models = yaml.safe_load((root / "sie_models.yaml").read_text(encoding="utf-8"))
     k.agents = yaml.safe_load((root / "agents.yaml").read_text(encoding="utf-8"))

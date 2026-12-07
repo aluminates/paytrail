@@ -23,7 +23,7 @@ class Decision(BaseModel):
 def _msg(m: Message) -> dict:
     return {"id": m.id, "audience": m.audience, "to": m.to, "language": m.language, "loop": m.loop, "state": m.state,
             "text": m.text, "gloss_en": m.gloss_en, "template": m.template, "problems": m.problems,
-            "attachments": m.attachments, "max_amount": m.max_amount, "evidence_opened": m.evidence_opened,
+            "attachments": m.attachments, "tailoring": (m.facts or {}).get("_tailoring", []), "max_amount": m.max_amount, "evidence_opened": m.evidence_opened,
             "trip_id": m.trip_id, "case_id": m.case_id, "created_at": m.created_at, "sent_at": m.sent_at}
 
 

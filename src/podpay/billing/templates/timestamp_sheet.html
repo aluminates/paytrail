@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Detention timestamp sheet LR {{ trip.lr_no }}</title>
+<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:24px auto;color:#1d1d1d}
+ h1{font-size:18px} table{width:100%;border-collapse:collapse;font-size:14px;margin-top:12px}
+ th,td{border-bottom:1px solid #ddd;padding:7px;text-align:left} .muted{color:#666;font-size:13px} b.used{color:#1a7f37}</style></head><body>
+<h1>Detention timestamp sheet · LR {{ trip.lr_no }} · {{ trip.vehicle_no }}</h1>
+<div class="muted">{{ operator.name }} to {{ shipper.name }} · bill {{ bill.bill_no }} · free time {{ free_time }} h</div>
+<table><tr><th>Time</th><th>Event</th><th>Independent source</th><th>Evidence</th></tr>
+{% for e in events %}<tr><td>{{ e.ts }}</td><td>{{ e.label }}</td><td>{{ e.source }}</td>
+<td>{% if e.evidence_id %}E{{ e.evidence_id }}{% if e.used %} <b class="used">(used)</b>{% endif %}{% endif %}</td></tr>{% endfor %}
+</table>
+<p>Detention billed: <b>{{ line.quantity|round(2) }} hours</b> beyond free time, <b>{{ line.amount|inr }}</b>.
+Arrival and release are each confirmed by at least two independent sources; the later arrival and the earlier
+release are used. FASTag is never used to measure the wait.</p>
+</body></html>
