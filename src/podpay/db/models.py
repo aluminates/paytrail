@@ -368,6 +368,7 @@ class AgentRun(Base):
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     seconds: Mapped[float] = mapped_column(Float, default=0)
     outcome: Mapped[str] = mapped_column(String(15))  # submitted | review | error
+    malformed_tool_calls: Mapped[int] = mapped_column(Integer, default=0)
     stopped: Mapped[str | None] = mapped_column(Text)
     log: Mapped[list[Any]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

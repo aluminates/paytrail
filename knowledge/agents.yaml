@@ -5,6 +5,14 @@ temperature: 0.0
 max_steps: 12                     # tool calls per run before it goes to the review queue
 max_revisions: 1                  # a rejected submission goes back once with the problems
 
+# Per-provider output limits. max_tokens above is Claude's. OpenAI reasoning models spend completion
+# tokens on reasoning, so they get more; a "length" stop with no usable tool call retries once at
+# double the limit, up to the cap.
+providers:
+  azure_openai:
+    max_completion_tokens: 16000
+    max_completion_tokens_cap: 32000
+
 loops:
   pod_gate:
     prompt: pod_gate.md

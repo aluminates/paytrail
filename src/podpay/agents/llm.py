@@ -29,6 +29,9 @@ class LLMResponse:
     input_tokens: int = 0
     output_tokens: int = 0
     model: str = ""
+    events: list[dict[str, Any]] = field(default_factory=list)  # provider notes for agent_run.log
+    malformed_tool_calls: int = 0
+    repairs: int = 0  # extra model calls to repair malformed tool calls (count toward max_steps)
 
     @property
     def tool_uses(self) -> list[dict[str, Any]]:
@@ -133,7 +136,7 @@ AZURE_OPENAI_HOSTS = (".openai.azure.com", ".services.ai.azure.com")
 HINTS = {404: "check base_url ends with /openai/v1/ and the deployment name",
          401: "check the key / Entra ID", 403: "check the key / Entra ID"}
 NUDGE = re.compile(r"^Call (\S+) now\.$")
-MAX_REPAIRS = 2  # malformed tool arguments: ask the model again at most this often
+MAX_REPAIRS_PER_RUN = 3  # malformed tool arguments: repair turns allowed in one agent run
 
 
 def azure_openai_base_url(url: str | None) -> str:
@@ -254,7 +257,8 @@ STOP = {"tool_calls": "tool_use", "function_call": "tool_use", "length": "max_to
 
 
 class AzureOpenAILLM:
-    """An OpenAI model on Azure (Foundry / Azure OpenAI v1 endpoint) behind the same create() as Claude."""
+    """An OpenAI model on Azure (Foundry / Azure OpenAI v1 endpoint) behind the same create() as Claude.
+    One instance serves one agent run, so the repair budget is per run."""
 
     def __init__(self, client: Any = None) -> None:
         if client is None:
@@ -264,7 +268,12 @@ class AzureOpenAILLM:
         self.client = client
         self.model = get_settings().azure_openai_deployment or str(get_knowledge().agents["model"])
         self.cfg = get_knowledge().agents
+        limits = (self.cfg.get("providers") or {}).get("azure_openai") or {}
+        self.max_tokens = int(limits.get("max_completion_tokens", 16000))
+        self.max_tokens_cap = int(limits.get("max_completion_tokens_cap", self.max_tokens * 2))
         self.send_temperature = True
+        self.repairs_used = 0
+        self._events: list[dict[str, Any]] = []
 
     def _call(self, **kwargs: Any) -> Any:
         import openai
@@ -285,6 +294,9 @@ class AzureOpenAILLM:
             except openai.BadRequestError as error:
                 if self.send_temperature and "temperature" in str(error):  # some reasoning models take only the default
                     self.send_temperature = False
+                    log.warning("deployment %s rejected temperature; retrying without it [%s]", self.model,
+                                request_ids(error))
+                    self._events.append({"provider": "temperature_dropped", "deployment": self.model})
                     continue
                 log.error("OpenAI call rejected (%s): %s [%s]", self.provider, error, request_ids(error))
                 raise
@@ -297,22 +309,22 @@ class AzureOpenAILLM:
         raise RuntimeError("unreachable")
 
     def create(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> LLMResponse:
-        chat = to_openai_messages(system, messages)
         forced = forced_tool(messages, tools)
-        kwargs: dict[str, Any] = {"model": self.model, "messages": chat, "tools": to_openai_tools(tools),
-                                  "max_completion_tokens": int(self.cfg["max_tokens"]),
+        limit = self.max_tokens
+        kwargs: dict[str, Any] = {"model": self.model, "messages": to_openai_messages(system, messages),
+                                  "tools": to_openai_tools(tools), "max_completion_tokens": limit,
                                   "tool_choice": {"type": "function", "function": {"name": forced}} if forced else "auto"}
-        tokens_in = tokens_out = 0
-        for repair in range(MAX_REPAIRS + 1):
+        self._events = []
+        tokens_in = tokens_out = malformed = repairs = 0
+        length_retried = False
+        while True:
             response = self._call(**kwargs)
             usage = getattr(response, "usage", None)
             tokens_in += getattr(usage, "prompt_tokens", 0) or 0
             tokens_out += getattr(usage, "completion_tokens", 0) or 0
             choice = response.choices[0]
             message = choice.message
-            content: list[dict[str, Any]] = []
-            if message.content:
-                content.append({"type": "text", "text": message.content})
+            content: list[dict[str, Any]] = [{"type": "text", "text": message.content}] if message.content else []
             bad: list[tuple[Any, str]] = []
             for call in message.tool_calls or []:
                 try:
@@ -322,31 +334,54 @@ class AzureOpenAILLM:
                     content.append({"type": "tool_use", "id": call.id, "name": call.function.name, "input": args})
                 except ValueError as error:
                     bad.append((call, str(error)))
-            if not bad or repair == MAX_REPAIRS:
-                if bad:  # still malformed: hand the loop no tool call, so it nudges or stops for review
-                    content = [b for b in content if b["type"] == "text"] or [{"type": "text", "text": ""}]
-                uses = any(b["type"] == "tool_use" for b in content)
-                stop = "tool_use" if uses else STOP.get(choice.finish_reason or "stop", "end_turn")
-                if stop == "tool_use" and not uses:
-                    stop = "end_turn"
-                return LLMResponse(content=content, stop_reason=stop, input_tokens=tokens_in, output_tokens=tokens_out,
-                                   model=getattr(response, "model", "") or self.model)
-            # answer every call of the malformed turn with an error tool result and ask again
-            why = {id(call): reason for call, reason in bad}
-            replies: list[dict[str, Any]] = [{
-                "role": "assistant", "content": message.content,
-                "tool_calls": [{"id": c.id, "type": "function",
-                                "function": {"name": c.function.name, "arguments": c.function.arguments or ""}}
-                               for c in message.tool_calls]}]
-            for c in message.tool_calls:
-                if id(c) in why:
-                    text = (f"[error] arguments were not valid JSON ({why[id(c)]}); "
-                            f"call {c.function.name} again with a JSON object")
-                else:
-                    text = "[error] not run: another call in this turn had invalid arguments; repeat it"
-                replies.append({"role": "tool", "tool_call_id": c.id, "content": text})
-            kwargs["messages"] = kwargs["messages"] + replies
-        raise RuntimeError("unreachable")
+            if bad:
+                malformed += len(bad)
+                repairing = self.repairs_used < MAX_REPAIRS_PER_RUN
+                for call, why in bad:
+                    self._events.append({"provider": "malformed_tool_call", "attempt": self.repairs_used + 1,
+                                         "tool": call.function.name, "error": why[:120],
+                                         "action": "repair" if repairing else "dropped (repair cap reached)"})
+                if repairing:
+                    self.repairs_used += 1
+                    repairs += 1
+                    kwargs["messages"] = kwargs["messages"] + _repair_messages(message, bad)
+                    continue
+                # cap reached: hand the loop no tool call, so it nudges or stops for review
+                content = [b for b in content if b["type"] == "text"]
+            uses = any(b["type"] == "tool_use" for b in content)
+            if not uses and choice.finish_reason == "length" and not length_retried:
+                bigger = min(limit * 2, self.max_tokens_cap)
+                if bigger > limit:
+                    self._events.append({"provider": "length_retry", "max_completion_tokens": [limit, bigger]})
+                    log.warning("deployment %s hit max_completion_tokens=%d with no tool call; retrying with %d",
+                                self.model, limit, bigger)
+                    limit, length_retried = bigger, True
+                    kwargs["max_completion_tokens"] = bigger
+                    continue
+            stop = "tool_use" if uses else STOP.get(choice.finish_reason or "stop", "end_turn")
+            if stop == "tool_use" and not uses:
+                stop = "end_turn"
+            return LLMResponse(content=content or [{"type": "text", "text": ""}], stop_reason=stop,
+                               input_tokens=tokens_in, output_tokens=tokens_out,
+                               model=getattr(response, "model", "") or self.model, events=list(self._events),
+                               malformed_tool_calls=malformed, repairs=repairs)
+
+
+def _repair_messages(message: Any, bad: list[tuple[Any, str]]) -> list[dict[str, Any]]:
+    """Answer every call of a malformed turn with an error tool result, so the model can call again."""
+    why = {id(call): reason for call, reason in bad}
+    out: list[dict[str, Any]] = [{
+        "role": "assistant", "content": message.content,
+        "tool_calls": [{"id": c.id, "type": "function",
+                        "function": {"name": c.function.name, "arguments": c.function.arguments or ""}}
+                       for c in message.tool_calls]}]
+    for c in message.tool_calls:
+        if id(c) in why:
+            text = f"[error] arguments were not valid JSON ({why[id(c)]}); call {c.function.name} again with a JSON object"
+        else:
+            text = "[error] not run: another call in this turn had invalid arguments; repeat it"
+        out.append({"role": "tool", "tool_call_id": c.id, "content": text})
+    return out
 
 
 def make_llm() -> Any:

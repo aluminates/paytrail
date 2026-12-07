@@ -284,7 +284,8 @@ def to_markdown(card: dict[str, Any]) -> str:
     lines += ["", "## Cost and latency", "",
               f"- SIE: {rr['sie']['total_calls']} calls ({rr['sie']['failed']} failed), {rr['sie']['seconds']} s, "
               f"{rr['sie']['calls_per_trip']} calls per trip",
-              f"- Claude: {rr['claude']['runs']} runs, {rr['claude']['input_tokens']} in / {rr['claude']['output_tokens']} out tokens",
+              f"- Agent model: {rr['claude']['runs']} runs, {rr['claude']['input_tokens']} in / {rr['claude']['output_tokens']} out "
+              f"tokens, {rr['claude'].get('malformed_tool_calls', 0)} malformed tool calls",
               f"- Known costs: ₹{rr['inr_known_costs']} (set prices in .env / sie_models.yaml for full costing)"]
     return "\n".join(lines) + "\n"
 

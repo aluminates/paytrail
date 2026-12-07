@@ -53,6 +53,7 @@ def report(session: Session) -> dict[str, Any]:
                 "calls_per_trip": round(sum(per_trip[t] for t in trips) / len(trips), 1) if trips else 0,
                 "usd_priced_part": round(sie_usd, 4)},
         "claude": {"runs": len(runs), "input_tokens": tokens_in, "output_tokens": tokens_out,
+                   "malformed_tool_calls": sum(r.malformed_tool_calls or 0 for r in runs),
                    "usd": round(claude_usd, 4) if claude_usd is not None else None, "by_loop": dict(by_loop)},
         "inr_known_costs": round((sie_usd + (claude_usd or 0)) * s.usd_inr, 2),
     }

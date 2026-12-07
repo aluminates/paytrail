@@ -63,7 +63,8 @@ def test_tool_specs_and_history_translate_to_chat_completions():
 
 def test_response_maps_to_our_blocks_stop_reasons_and_usage():
     fake = FakeClient([reply(text="ok", calls=[call("c1", "submit_x", '{"verdict": "contest"}')]),
-                       reply(text="done", finish="stop"), reply(text="cut", finish="length")])
+                       reply(text="done", finish="stop"), reply(text="cut", finish="length"),
+                       reply(text="cut again", finish="length")])
     model = llm(fake)
     r = model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}])
     assert r.content == [{"type": "text", "text": "ok"},
@@ -72,7 +73,7 @@ def test_response_maps_to_our_blocks_stop_reasons_and_usage():
     assert fake.requests[0]["model"] == model.model and fake.requests[0]["tool_choice"] == "auto"
     assert "api_version" not in fake.requests[0] and "api-version" not in json.dumps(fake.requests[0])
     assert model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}]).stop_reason == "end_turn"
-    assert model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}]).stop_reason == "max_tokens"
+    assert model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}]).stop_reason == "max_tokens"  # after 1 retry
 
 
 def test_malformed_arguments_get_an_error_result_and_a_second_try():
@@ -87,15 +88,75 @@ def test_malformed_arguments_get_an_error_result_and_a_second_try():
 
 
 def test_malformed_arguments_that_never_heal_do_not_crash():
-    fake = FakeClient([reply(calls=[call(f"c{i}", "submit_x", "not json")]) for i in range(3)])
+    fake = FakeClient([reply(calls=[call(f"c{i}", "submit_x", "not json")]) for i in range(4)])
     r = llm(fake).create("SYS", [SUBMIT], [{"role": "user", "content": "go"}])
     assert r.tool_uses == [] and r.stop_reason == "end_turn"
+    assert r.malformed_tool_calls == 4 and r.repairs == 3
+
+
+def test_repairs_are_logged_and_capped_at_three_per_run():
+    model = llm(FakeClient([reply(calls=[call("a1", "submit_x", "{bad")]),
+                            reply(calls=[call("a2", "submit_x", '{"verdict": "x"}')]),
+                            reply(calls=[call("b1", "submit_x", "{bad")]),
+                            reply(calls=[call("b2", "submit_x", "{bad")]),
+                            reply(calls=[call("b3", "submit_x", "{bad")])]))
+    first = model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}])
+    assert first.repairs == 1 and first.tool_uses
+    assert first.events[0]["provider"] == "malformed_tool_call" and first.events[0]["tool"] == "submit_x"
+    assert first.events[0]["attempt"] == 1 and first.events[0]["action"] == "repair" and first.events[0]["error"]
+    second = model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}])  # same run: 2 repairs left
+    assert second.repairs == 2 and not second.tool_uses and second.malformed_tool_calls == 3
+    assert [e["attempt"] for e in second.events] == [2, 3, 4]
+    assert second.events[-1]["action"] == "dropped (repair cap reached)"
+
+
+def test_length_stop_retries_once_with_double_the_limit():
+    fake = FakeClient([reply(text="", finish="length"),
+                       reply(calls=[call("c1", "submit_x", '{"verdict": "contest"}')])])
+    model = llm(fake)
+    r = model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}])
+    assert r.tool_uses and fake.requests[0]["max_completion_tokens"] == model.max_tokens
+    assert fake.requests[1]["max_completion_tokens"] == min(2 * model.max_tokens, model.max_tokens_cap)
+    assert r.events == [{"provider": "length_retry", "max_completion_tokens": [16000, 32000]}]
+
+
+def test_limits_come_from_knowledge():
+    from podpay.knowledge import get_knowledge
+
+    model = llm(FakeClient([]))
+    limits = get_knowledge().agents["providers"]["azure_openai"]
+    assert (model.max_tokens, model.max_tokens_cap) == (limits["max_completion_tokens"], limits["max_completion_tokens_cap"])
+
+
+def test_dropped_temperature_is_logged(caplog):
+    import httpx
+    import openai
+
+    request = httpx.Request("POST", "https://x.openai.azure.com/openai/v1/chat/completions")
+    rejected = openai.BadRequestError("Unsupported value: 'temperature' does not support 0",
+                                      response=httpx.Response(400, request=request), body=None)
+
+    class NoTemperature(FakeClient):
+        def _create(self, **kwargs):
+            if "temperature" in kwargs:
+                raise rejected
+            return super()._create(**kwargs)
+
+    model = llm(NoTemperature([reply(calls=[call("c1", "submit_x", '{"verdict": "x"}')]),
+                               reply(calls=[call("c2", "submit_x", '{"verdict": "x"}')])]))
+    with caplog.at_level("WARNING"):
+        first = model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}])
+    assert first.events == [{"provider": "temperature_dropped", "deployment": model.model}]
+    assert "rejected temperature" in caplog.text
+    assert model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}]).events == []  # remembered for the run
 
 
 def test_tool_loop_ends_in_a_judged_submit_and_nudge_forces_the_tool(env, monkeypatch):
     from podpay.agents import runtime
     from podpay.agents.runtime import AgentSpec, Tool
+    from podpay.db.models import AgentRun
     from podpay.db.session import init_db, session_scope
+    from podpay.observability import run_report
     from podpay.knowledge import get_knowledge
     from podpay.settings import reset_settings_cache
 
@@ -103,6 +164,7 @@ def test_tool_loop_ends_in_a_judged_submit_and_nudge_forces_the_tool(env, monkey
     reset_settings_cache()
     init_db(drop=True)
     fake = FakeClient([
+        reply(calls=[call("c0", "get_case", "{oops")]),                    # malformed: repaired inside the provider
         reply(calls=[call("c1", "get_case", "{}")]),                       # step 1: a read-only tool
         reply(text="I think we should contest.", finish="stop"),           # no tool call -> the loop nudges
         reply(calls=[call("c2", "submit_x", '{"verdict": "accept"}')]),    # judged: rejected once
@@ -122,7 +184,14 @@ def test_tool_loop_ends_in_a_judged_submit_and_nudge_forces_the_tool(env, monkey
         result = runtime.run(s, spec, get_knowledge())
     assert result.outcome == "submitted" and result.submission == {"verdict": "contest"} and result.revisions == 1
     assert judged == ["accept", "contest"]
-    second, third, fourth = fake.requests[1], fake.requests[2], fake.requests[3]
+    with session_scope() as s:
+        row = s.get(AgentRun, result.run_id)
+        assert row.malformed_tool_calls == 1 and row.steps == 2  # the repair counts toward max_steps
+        assert row.log[0] == {"provider": "malformed_tool_call", "attempt": 1, "tool": "get_case",
+                              "error": row.log[0]["error"], "action": "repair"}
+        report = run_report.report(s)
+        assert report["claude"]["malformed_tool_calls"] == 1
+    second, third, fourth = fake.requests[2], fake.requests[3], fake.requests[4]
     assert {"role": "tool", "tool_call_id": "c1", "content": '{"amount": 1}'} in second["messages"]
     assert second["tool_choice"] == "auto"
     assert third["tool_choice"] == {"type": "function", "function": {"name": "submit_x"}}  # forced on the nudge

@@ -257,6 +257,11 @@ AZURE_OPENAI_API_KEY=<key>                                             # empty -
 AZURE_OPENAI_DEPLOYMENT=gpt-6-luna                                     # sent as `model`
 ```
 `make smoke-llm ARGS=--check` validates offline; `make live-one-azure` runs T20 (SIE mocked).
+Provider behaviour: a malformed tool call gets an error tool result and is retried (at most 3 repairs per
+run, each counted toward `max_steps`, logged in `agent_run.log` and counted in `malformed_tool_calls`);
+`max_completion_tokens` comes from `knowledge/agents.yaml` `providers.azure_openai` (16000, cap 32000) and a
+`length` stop without a tool call retries once at double; a deployment that rejects `temperature` is retried
+without it and the drop is logged.
 `make scorecard` / `make scorecard-fcm` always run in mock mode; live runs use the `live-*` targets.
 
 ## 11. Conventions to keep
