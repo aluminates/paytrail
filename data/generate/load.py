@@ -67,7 +67,7 @@ def load(seed_path: Path, reset: bool = True) -> dict:
         s.flush()
         for t in seed["trips"]:
             s.add(Trip(operator_id=operator.id, code=t["code"], lr_no=t["lr_no"], vehicle_no=t["vehicle_no"],
-                       driver_id=drivers[t["driver_phone"]].id, shipper_id=shippers[t["shipper"]].id, route=t["route"],
+                       driver_id=drivers[t["driver_phone"]].id, shipper_id=shippers[t["shipper"]].id, route=t["route"], from_state=t.get("from_state"),
                        distance_km=t["distance_km"], goods=t["goods"], packages=t["packages"],
                        dispatched_kg=t["dispatched_kg"], invoice_no=t["invoice_no"], invoice_value=t["invoice_value"],
                        eway_bill_no=t["eway_bill_no"], booked_at=datetime.fromisoformat(t["booked_at"]),

@@ -124,7 +124,7 @@ Maharashtra. If the Annexure V date or year is missing or outside the 1 Jan–31
 falls back to reverse charge and the owner is told.
 
 ```bash
-make scorecard-fcm      # 5 trips: intra-state, inter-state, TDS on GST, GST withheld before/after GSTR-1
+make scorecard-fcm      # 6 trips: intra-state, inter-state, TDS on GST, GST withheld before/after GSTR-1, unregistered buyer loaded in Goa
 ```
 The clerk ticks "reported in GSTR-1" on a forward-charge bill (Trips page) so a payer's
 "GST withheld pending GSTR-1" deduction is contested instead of followed up.
@@ -222,7 +222,7 @@ production. This system gives no tax or legal advice: the owner decides.
 - The remittance parser knows one SAP-like layout. Real payers vary, so unknown layouts go to the clerk.
 - Kannada handwriting OCR is unverified: no SIE OCR model lists Kannada. Kannada POD remarks are translated by MADLAD before they are classified; live quality is unmeasured.
 - The honest miss (T38): a faint, smudged stamp the detector scores below the threshold gets a needless retake request.
-- Place of supply and the CGST+SGST / IGST split were entered from memory (`gst.gta.place_of_supply`, gap G-B19).
+- Place of supply follows IGST s.12(8) (`gst.place_of_supply.transport`, status secondary): a CA should check it before real forward-charge bills (gap G-B19).
 - WhatsApp Cloud API: template messages for sends outside the 24-hour window are still to do.
 - Alembic migrations and row-level security on child tables are still to do (`src/podpay/db/README.md`).
 - The bill PDF needs WeasyPrint (`pip install -e ".[pdf]"`); HTML works without it.

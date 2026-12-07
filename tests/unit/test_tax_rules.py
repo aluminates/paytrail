@@ -109,10 +109,14 @@ def test_gst_split_intra_and_inter_state(k):
     from podpay.verify.gst import split
 
     ka, ka2, mh = "29AAFFB1234C1Z5", "29AABCM4821K1ZU", "27AABCS9876D1Z2"
-    pos, heads = split(0.18, 5_000_000, ka, ka2, k)
+    pos, heads = split(0.18, 5_000_000, ka, ka2, "27", k)  # registered: the recipient's state, not the loading point
     assert pos == "29" and heads == [("cgst", 0.09, 450_000), ("sgst", 0.09, 450_000)]
-    pos, heads = split(0.18, 5_000_000, ka, mh, k)
+    pos, heads = split(0.18, 5_000_000, ka, mh, "29", k)
     assert pos == "27" and heads == [("igst", 0.18, 900_000)]
+    pos, heads = split(0.18, 5_000_000, ka, None, "30", k)  # unregistered: where the goods are handed over (Goa)
+    assert pos == "30" and heads == [("igst", 0.18, 900_000)]
+    assert split(0.18, 5_000_000, ka, None, "29", k)[1][0][0] == "cgst"
+    assert split(0.18, 5_000_000, ka, None, None, k) == (None, [])  # unknown: the bill is held
 
 
 def test_annexure_v_window(k):

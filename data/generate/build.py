@@ -325,7 +325,7 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
                                    "correct. Fix: a second detector or a human look for scores just under the threshold.")
     w.close(expected)
     booking = {"code": spec.code, "lr_no": spec.lr_no, "vehicle_no": vehicle, "driver_phone": driver["phone"],
-               "shipper": spec.shipper, "route": spec.route, "distance_km": km, "goods": sh["goods"],
+               "shipper": spec.shipper, "route": spec.route, "from_state": "29", "distance_km": km, "goods": sh["goods"],
                "packages": packages, "dispatched_kg": sh["kg"], "invoice_no": invoice_no,
                "invoice_value": sh["invoice_value"], "eway_bill_no": ewb_no,
                "booked_at": (start - timedelta(days=1)).isoformat(), "dispatched_at": start.isoformat()}

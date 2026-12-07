@@ -60,7 +60,8 @@ def build_bill(session: Session, trip: Trip, detention: DetentionResult | None, 
                       recipient_entity=shipper.entity_type, recipient_gstin=shipper.gstin, goods=trip.goods,
                       freight=subtotal, bill_date=today, k=k, annexure_v_filed_on=operator.annexure_v_filed_on,
                       annexure_v_fy=operator.annexure_v_fy)
-    place_of_supply, heads = split(decision.rate, subtotal, operator.gstin, shipper.gstin, k) if decision.rate else (None, [])
+    place_of_supply, heads = (split(decision.rate, subtotal, operator.gstin, shipper.gstin, trip.from_state, k)
+                              if decision.rate else (None, []))
     for head, rate, amount in heads:
         lines.append(BillLine(kind="gst", tax_head=head, description=f"{head.upper()} {rate * 100:g}% ({decision.mode})",
                               quantity=1, rate=amount, amount=amount, evidence_ids=[]))
@@ -70,6 +71,8 @@ def build_bill(session: Session, trip: Trip, detention: DetentionResult | None, 
                 place_of_supply=place_of_supply, knowledge_version=k.version, lines=lines)
     if decision.flag_owner:
         bill.hold_reason = "GST treatment needs the owner's decision"
+    elif decision.rate and not heads:
+        bill.hold_reason = "Place of supply unknown: unregistered recipient and no loading state on the trip (IGST s.12(8))"
     session.add(bill)
     session.flush()
     return bill, decision

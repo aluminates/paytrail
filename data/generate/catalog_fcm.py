@@ -1,6 +1,7 @@
 """The forward-charge world: Basava Logistics, a GST-registered GTA in Hubballi with 9 trucks that
 opted for forward charge at 18% (Annexure V filed Feb 2026 for 2026-27). Two shippers: one in
-Karnataka (CGST + SGST) and one in Maharashtra (IGST). Five trips, one per scenario.
+Karnataka (CGST + SGST) and one in Maharashtra (IGST), plus an unregistered buyer whose goods are
+loaded in Goa (place of supply = the loading point, IGST s.12(8)(b) -> IGST). Six trips.
 
 Expected outcomes are plain arithmetic here, independent of the verifier. All names and numbers
 are invented; GSTINs carry valid checksums.
@@ -52,9 +53,20 @@ SHIPPERS = {
         "routes": {"Hubballi-Kolhapur": 200},
         "goods": "Packaging material", "packages": 300, "kg": 12000, "invoice_value": 30000000,
     },
+    "goa_unregistered": {  # an individual furniture maker: no GSTIN, not liable to deduct TDS
+        "name": "Fernandes Furniture Works", "pan": "ABCPF5521K", "tan": None, "state": "30", "registered": False,
+        "entity_type": "individual", "industry": "furniture", "contact_name": "Mr. Fernandes",
+        "contact_phone": "+919900000303", "contact_language": "en", "consignee": "Fernandes showroom, Hubballi",
+        "contract": {"credit_days": 15, "rate_basis": "trip", "rates": {"Panaji-Hubballi": 3000000},
+                     "free_time_hours": 4, "detention": None, "weight_tolerance_pct": None,
+                     "hamali_borne_by": "consignee", "agreed_transit_days": 1},
+        "routes": {"Panaji-Hubballi": 170},
+        "goods": "Furniture", "packages": 40, "kg": 4000, "invoice_value": 40000000,
+    },
 }
+ROUTE_STATE = {"Hubballi": "29", "Panaji": "30"}  # GST state code of each loading point
 for _code, s in SHIPPERS.items():
-    s["gstin"] = make_gstin(s["state"], s["pan"])
+    s["gstin"] = make_gstin(s["state"], s["pan"]) if s.get("registered", True) else None
 
 
 @dataclass
@@ -76,12 +88,16 @@ TRIPS = [
     FcmTrip("F03", "ka_steel", "Hubballi-Tumakuru", "tds_on_gst", date(2026, 11, 6), 0, 2, "7103"),
     FcmTrip("F04", "mh_sugar", "Hubballi-Kolhapur", "gst_withheld_not_filed", date(2026, 11, 9), 1, 3, "7104"),
     FcmTrip("F05", "ka_steel", "Hubballi-Tumakuru", "gst_withheld_filed", date(2026, 11, 11), 0, 4, "7105"),
+    FcmTrip("F06", "goa_unregistered", "Panaji-Hubballi", "unregistered_loaded_in_goa", date(2026, 11, 12), 1, 5, "7106"),
 ]
 
 
-def gst_heads(shipper: str, freight: int) -> dict[str, int]:
-    """Independent of the system: same state -> CGST + SGST at half the rate each; else IGST."""
-    if SHIPPERS[shipper]["state"] == OPERATOR["gstin"][:2]:
+def gst_heads(shipper: str, route: str, freight: int) -> dict[str, int]:
+    """Independent of the system. Place of supply: a registered recipient's state, else the loading
+    point's state. Same state as the supplier -> CGST + SGST at half the rate each; else IGST."""
+    sh = SHIPPERS[shipper]
+    place = sh["state"] if sh["gstin"] else ROUTE_STATE[route.split("-")[0]]
+    if place == OPERATOR["gstin"][:2]:
         half = freight * GST_RATE_PCT // 200
         return {"cgst": half, "sgst": half}
     return {"igst": freight * GST_RATE_PCT // 100}

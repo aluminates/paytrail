@@ -109,6 +109,7 @@ class Trip(Base):
     driver_id: Mapped[int | None] = mapped_column(ForeignKey("driver.id"))
     shipper_id: Mapped[int] = mapped_column(ForeignKey("shipper.id"))
     route: Mapped[str] = mapped_column(String(60))
+    from_state: Mapped[str | None] = mapped_column(String(2))  # GST state code of the loading point (place of supply)
     distance_km: Mapped[int] = mapped_column(Integer)
     goods: Mapped[str] = mapped_column(String(60))
     packages: Mapped[int | None] = mapped_column(Integer)

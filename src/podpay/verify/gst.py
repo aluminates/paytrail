@@ -40,12 +40,21 @@ def fcm_option_valid(option: str | None, filed_on: date | None, first_fy: str | 
     return True, f"Annexure V filed on {filed_on} for {first_fy}"
 
 
+POS_RULE = "gst.place_of_supply.transport"
+
+
+def place_of_supply(recipient_gstin: str | None, loading_state: str | None) -> str | None:
+    """IGST s.12(8): a registered recipient's state; otherwise the state where the goods are handed over."""
+    return recipient_gstin[:2] if recipient_gstin else loading_state
+
+
 def split(gst_rate: float, subtotal: Paise, supplier_gstin: str | None, recipient_gstin: str | None,
-          k: Knowledge) -> tuple[str | None, list[tuple[str, float, Paise]]]:
-    """(place of supply state code, [(head, rate, amount)]): CGST+SGST within a state, IGST across states."""
-    pos = (recipient_gstin or supplier_gstin or "")[:2] or None
-    intra = not recipient_gstin or not supplier_gstin or recipient_gstin[:2] == supplier_gstin[:2]
-    shares = k.value("gst.gta.place_of_supply", "split", "intra_state" if intra else "inter_state")
+          loading_state: str | None, k: Knowledge) -> tuple[str | None, list[tuple[str, float, Paise]]]:
+    """(place of supply, [(head, rate, amount)]). No place of supply known -> (None, []): the bill is held."""
+    pos = place_of_supply(recipient_gstin, loading_state)
+    if pos is None or not supplier_gstin:
+        return None, []
+    shares = k.value(POS_RULE, "split", "intra_state" if supplier_gstin[:2] == pos else "inter_state")
     return pos, [(head, gst_rate * share, int(round(subtotal * gst_rate * share))) for head, share in shares.items()]
 
 

@@ -38,6 +38,6 @@ def test_gold_forward_charge_scorecard(env):
     replay(None, approve=True, gold=env["gold_fcm"])
     card = score(env["gold_fcm"], None)
     s = card["summary"]
-    assert s["bills_correct"].startswith("5/5") and s["deductions_correctly_judged"].startswith("7/7")
+    assert s["bills_correct"].startswith("6/6") and s["deductions_correctly_judged"].startswith("7/7")  # F06: IGST via s.12(8)(b)
     assert s["inr_contested_correctly"] == "₹9,180" and s["inr_wrongly_contested"] == "₹0"
     assert s["unapproved_sends"] == 0 and card["misses"] == []
