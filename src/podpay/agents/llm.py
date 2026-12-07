@@ -298,6 +298,21 @@ def forced_tool(messages: list[dict[str, Any]], specs: list[dict[str, Any]]) -> 
     return None
 
 
+def default_reasoning_effort(api: str, configured: Any) -> str | None:
+    """Chat Completions sends function tools on every call, which gpt-6-luna allows only with effort "none"."""
+    if configured is None or str(configured).strip() == "":
+        return "none" if api == "chat" else "low"
+    return str(configured).strip().lower()
+
+
+def rejects_parameter(message: str, name: str) -> bool:
+    """A 400 saying the deployment does not know the parameter at all (not that a value or combination is wrong)."""
+    text = message.lower()
+    return name in text and "function tools" not in text and any(
+        phrase in text for phrase in ("unsupported parameter", "unrecognized request argument", "unknown parameter",
+                                      "is not supported with this model", "extra inputs are not permitted"))
+
+
 STOP = {"tool_calls": "tool_use", "function_call": "tool_use", "length": "max_tokens", "stop": "end_turn",
         "content_filter": "refusal"}
 
@@ -317,6 +332,10 @@ class AzureOpenAILLM:
         limits = (self.cfg.get("providers") or {}).get("azure_openai") or {}
         self.max_tokens = int(limits.get("max_completion_tokens", 16000))
         self.max_tokens_cap = int(limits.get("max_completion_tokens_cap", self.max_tokens * 2))
+        self.api = str(limits.get("api") or "chat")
+        if self.api not in ("chat", "responses"):
+            raise RuntimeError(f"knowledge/agents.yaml providers.azure_openai.api must be chat or responses, not {self.api!r}")
+        self.reasoning_effort = default_reasoning_effort(self.api, limits.get("reasoning_effort"))
         self.send_temperature = True
         self.repairs_used = 0
         self._events: list[dict[str, Any]] = []
@@ -330,6 +349,10 @@ class AzureOpenAILLM:
                     kwargs["temperature"] = float(self.cfg.get("temperature", 0.0))
                 else:
                     kwargs.pop("temperature", None)
+                if self.reasoning_effort:
+                    kwargs["reasoning_effort"] = self.reasoning_effort
+                else:
+                    kwargs.pop("reasoning_effort", None)
                 return self.client.chat.completions.create(**kwargs)
             except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError) as error:
                 log.warning("OpenAI call failed (%s, attempt %d/3): %s [%s]", self.provider, attempt + 1,
@@ -338,6 +361,18 @@ class AzureOpenAILLM:
                     raise
                 time.sleep(2 * (attempt + 1))
             except openai.BadRequestError as error:
+                if self.reasoning_effort and rejects_parameter(str(error), "reasoning_effort"):
+                    log.warning("deployment %s does not accept reasoning_effort=%s; retrying without it [%s]", self.model,
+                                self.reasoning_effort, request_ids(error))
+                    self._events.append({"provider": "reasoning_effort_dropped", "deployment": self.model,
+                                         "reasoning_effort": self.reasoning_effort})
+                    self.reasoning_effort = None
+                    continue
+                if "reasoning_effort" in str(error) and "function tools" in str(error).lower():
+                    log.error("OpenAI call rejected (%s): %s [%s]", self.provider, error, request_ids(error))
+                    raise RuntimeError(f"400 from {self.provider}: this deployment takes function tools on Chat Completions "
+                                       "only with reasoning_effort none; set providers.azure_openai.reasoning_effort: none "
+                                       f"or api: responses in knowledge/agents.yaml [{request_ids(error)}]") from error
                 if self.send_temperature and "temperature" in str(error):  # some reasoning models take only the default
                     self.send_temperature = False
                     log.warning("deployment %s rejected temperature; retrying without it [%s]", self.model,

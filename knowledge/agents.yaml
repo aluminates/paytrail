@@ -10,7 +10,12 @@ max_revisions: 1                  # a rejected submission goes back once with th
 # double the limit, up to the cap.
 providers:
   azure_openai:
-    max_completion_tokens: 16000
+    # api: chat (Chat Completions) | responses (Responses API: function tools with reasoning).
+    # gpt-6-luna on /chat/completions takes function tools only with reasoning_effort "none".
+    api: chat
+    # none | minimal | low | medium | high. Empty: "none" on chat (tools are always sent), "low" on responses.
+    reasoning_effort: none
+    max_completion_tokens: 16000      # max_output_tokens on the Responses API
     max_completion_tokens_cap: 32000
 
 loops:

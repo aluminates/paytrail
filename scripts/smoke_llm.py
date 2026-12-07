@@ -23,7 +23,14 @@ from podpay.settings import get_settings  # noqa: E402
 
 def describe(s) -> str:
     if s.llm_provider == "azure_openai":
-        return f"provider: azure_openai; base_url: {s.azure_openai_base_url or '-'}; deployment: {s.azure_openai_deployment or '-'}"
+        from podpay.agents.llm import default_reasoning_effort
+        from podpay.knowledge import get_knowledge
+
+        cfg = (get_knowledge().agents.get("providers") or {}).get("azure_openai") or {}
+        api = cfg.get("api") or "chat"
+        return (f"provider: azure_openai; base_url: {s.azure_openai_base_url or '-'}; deployment: "
+                f"{s.azure_openai_deployment or '-'}; api: {api}; "
+                f"reasoning_effort: {default_reasoning_effort(api, cfg.get('reasoning_effort'))}")
     where = s.anthropic_foundry_base_url or s.anthropic_foundry_resource or "-"
     return f"provider: {s.llm_provider}; resource: {where}; model/deployment: {model_name(s)}"
 
@@ -56,6 +63,8 @@ def main() -> None:
         print(f"request ids: {request_ids(error.__cause__ or error)}")
         sys.exit(1)
     seconds = time.perf_counter() - started
+    if getattr(llm, "api", None):
+        print(f"api: {llm.api}; reasoning_effort sent: {llm.reasoning_effort or 'not sent (dropped)'}")
     print(f"deployment/model requested: {llm.model}; served: {response.model}; stop: {response.stop_reason}; "
           f"{seconds:.1f}s; tokens {response.input_tokens} in / {response.output_tokens} out")
     for use in response.tool_uses:

@@ -234,3 +234,47 @@ def test_base_url_and_provider_selection(monkeypatch):
         reset_settings_cache()
         assert type(make_llm()) is cls
     reset_settings_cache()
+
+
+def test_reasoning_effort_is_sent_and_dropped_once_if_unknown(caplog):
+    import httpx
+    import openai
+
+    request = httpx.Request("POST", "https://x.openai.azure.com/openai/v1/chat/completions")
+    unknown = openai.BadRequestError("Unrecognized request argument supplied: reasoning_effort",
+                                     response=httpx.Response(400, request=request), body=None)
+
+    class NoReasoning(FakeClient):
+        def _create(self, **kwargs):
+            if "reasoning_effort" in kwargs:
+                raise unknown
+            return super()._create(**kwargs)
+
+    sent = FakeClient([reply(calls=[call("c1", "submit_x", '{"verdict": "x"}')])])
+    model = llm(sent)
+    model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}])
+    assert (model.api, sent.requests[0]["reasoning_effort"]) == ("chat", "none")  # tools on chat need "none"
+
+    model = llm(NoReasoning([reply(calls=[call("c1", "submit_x", '{"verdict": "x"}')])]))
+    with caplog.at_level("WARNING"):
+        r = model.create("SYS", [SUBMIT], [{"role": "user", "content": "go"}])
+    assert r.tool_uses and r.events == [{"provider": "reasoning_effort_dropped", "deployment": model.model,
+                                         "reasoning_effort": "none"}]
+    assert "does not accept reasoning_effort" in caplog.text and model.reasoning_effort is None
+
+
+def test_tools_with_reasoning_on_chat_explain_the_fix():
+    import httpx
+    import openai
+
+    request = httpx.Request("POST", "https://x.openai.azure.com/openai/v1/chat/completions")
+    error = openai.BadRequestError("Function tools with reasoning_effort are not supported for gpt-6-luna in "
+                                   "/v1/chat/completions. To use function tools, use /v1/responses or set "
+                                   "reasoning_effort to 'none'.", response=httpx.Response(400, request=request), body=None)
+
+    class Rejecting(FakeClient):
+        def _create(self, **kwargs):
+            raise error
+
+    with pytest.raises(RuntimeError, match="reasoning_effort: none or api: responses"):
+        llm(Rejecting([])).create("SYS", [SUBMIT], [{"role": "user", "content": "go"}])
