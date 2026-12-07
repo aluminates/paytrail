@@ -37,3 +37,7 @@ loops:
 review:
   min_ocr_confidence: 0.85        # below this a field goes to the clerk
   max_auto_contest_inr: 10000     # above this the owner must open the evidence first
+  # Outbound drafts only: a guard verdict of Controversial with ONLY these categories is allowed through and
+  # shown to the owner as a note (a reply that mentions a PAN declaration; real PII is masked until the outbox).
+  # Unsafe, or any other category, still blocks. Inbound text is never relaxed.
+  outbound_guard_allow: [PII]

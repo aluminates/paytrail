@@ -230,8 +230,10 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 - **First fully live run (7 Dec, T20, SIE + gpt-6-luna):** 34/34 fields read, bill, deduction (₹760 contested) and follow-up correct.
   Fixes it needed: PaddleOCR-VL-1.5 left the Serverless catalog (LightOnOCR-3-4B is now primary; `extract_multi` and
   `decide_alt` are also missing); short payer reasons ("TDS @2% u/s 393") are expanded before Decide
-  (`deductions.yaml meta.reason_expansions`); TDS facts now carry the form names. Open: Qwen3Guard sometimes flags an outbound
-  reply that mentions the PAN declaration as "Controversial: PII" (blocked draft); `make smoke-sie` with no-stamp POD scored 0.42 > 0.30.
+  (`deductions.yaml meta.reason_expansions`); TDS facts now carry the form names. Qwen3Guard sometimes flags an outbound reply
+  that mentions the PAN declaration as "Controversial: PII": outbound only, a Controversial verdict whose categories are all in
+  `agents.yaml review.outbound_guard_allow` ([PII]) passes with a note to the owner; Unsafe or other categories still block.
+  Open: `make smoke-sie` no-stamp POD scored 0.42 > 0.30 (check T11–T13 live); English glosses (MADLAD) sometimes mistranslate.
 - Claude through Azure AI Foundry (`LLM_PROVIDER=foundry`) is wired and checked offline (`--check`, 401/403/404 hints) but not called.
 - HTTPS from this laptop is intercepted by the Netskope proxy (issuer `ca.amadeus.eu.goskope.com`) for both SIE and
   Azure OpenAI: certifi fails, the macOS store passes. Use `TLS_TRUST=system` (`make check-tls` diagnoses; verification is never disabled).

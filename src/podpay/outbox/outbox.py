@@ -59,6 +59,12 @@ def prepare(session: Session, message: Message, k: Knowledge, gateway: SIEGatewa
         safe, verdict, cats = guard_mod.check(gateway, message.text)
     except SIECallFailed as error:
         safe, verdict, cats = False, f"guard failed: {error}", []
+    allowed = {c.lower() for c in k.agents["review"].get("outbound_guard_allow", [])}
+    if not safe and verdict == "Controversial" and cats and {c.lower() for c in cats} <= allowed:
+        note = f"guard: {verdict} {cats} (allowed outbound: check before approving)"
+        message.history = [*(message.history or []), {"at": clock.now().isoformat(), "note": note}]
+        message.facts = {**message.facts, "_guard_note": note}
+        safe = True
     if not safe:
         message.state, message.problems = MessageState.BLOCKED, [f"guard: {verdict} {cats}"]
         return message
@@ -78,7 +84,8 @@ def notify(session: Session, message: Message) -> None:
     try:
         get_provider().send_buttons(
             s.owner_phone,
-            f"Draft #{message.id} to the {message.audience} ({message.language}):\n\n{preview}",
+            f"Draft #{message.id} to the {message.audience} ({message.language}):\n\n{preview}"
+            + (f"\n\nNote: {message.facts['_guard_note']}" if (message.facts or {}).get("_guard_note") else ""),
             [("approve:%d" % message.id, "Approve"), ("reject:%d" % message.id, "Reject")],
         )
     except Exception:  # a failed notification must not lose the draft

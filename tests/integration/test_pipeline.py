@@ -446,3 +446,35 @@ def test_late_evidence_that_changes_detention_rebuilds_the_bill(env):
     notes = [r["text"] for r in get_provider().sent if r["to"] == "+910000000001" and r["type"] == "text"]
     assert any(n.startswith(f"Bill {old_no} was not sent: detention changed from {inr(old_amount)} to {inr(new_amount)}")
                for n in notes)
+
+
+@pytest.mark.parametrize("answer,state", [
+    ("Safety: Controversial\nCategories: PII", "awaiting_approval"),          # allowed outbound, with a note
+    ("Safety: Controversial\nCategories: PII, Violent", "blocked"),
+    ("Safety: Unsafe\nCategories: PII", "blocked"),
+])
+def test_outbound_guard_lets_pii_only_controversial_through_with_a_note(env, monkeypatch, answer, state):
+    from data.generate.load import load
+    from podpay.channel.provider import get_provider
+    from podpay.db.session import session_scope
+    from podpay.knowledge import get_knowledge
+    from podpay.outbox import outbox
+    from podpay.read.sie_client import get_gateway
+
+    load(env["seed"])
+    gw = get_gateway()
+    monkeypatch.setattr(gw, "guard", lambda text: answer)
+    monkeypatch.setattr(outbox, "gloss", lambda g, text, lang: text)
+    with session_scope() as s:
+        m = outbox.create_draft(s, get_knowledge(), gw, audience="shipper", to="+919900000201", language="en",
+                                template="Our declaration with PAN was filed on {{fact:d}}.",
+                                facts={"d": {"value": "2026-04-03", "kind": "date", "evidence_id": None}}, loop="deduction")
+        assert m.state == state
+        if state == "awaiting_approval":
+            assert m.history[-1]["note"].startswith("guard: Controversial ['PII'] (allowed outbound")
+            msg_id = m.id
+        else:
+            assert m.problems[0].startswith("guard:")
+    if state == "awaiting_approval":
+        sent = [r for r in get_provider().sent if r["to"] == "+910000000001" and f"Draft #{msg_id}" in r["text"]]
+        assert sent and "Note: guard: Controversial ['PII']" in sent[-1]["text"]
