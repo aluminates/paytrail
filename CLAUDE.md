@@ -200,7 +200,7 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
   - Safety: 0 unapproved sends; 0 unverifiable numbers; 0 blocked drafts.
 - **Mock scorecard, forward charge (`data/gold_fcm`, Basava Logistics, 6 trips):** 6/6 bills (CGST+SGST, IGST incl. F06's unregistered Goa recipient), 7/7 deductions, ₹9,180 contested, 0 misses.
 - **Simulator:** the owner persona approves a draft once it has waited 30 minutes (`--review-minutes`); drafts still waiting at the end are approved then.
-- **Honest miss (designed):** T38. A real but faint, smudged stamp scores 0.22 against the 0.30 threshold, so the driver gets a needless retake request. The owner sees the photo; the retake passes and the bill is correct.
+- **Honest miss (designed):** T38. A real but faint, smudged stamp scores below the 0.50 threshold (0.22 in mock, 0.39 live), so the driver gets a needless retake request. The owner sees the photo; the retake passes and the bill is correct.
 - **T25 is now correct:** the Kannada remark is translated by MADLAD (`remark_en`) before it is classified (G-P3). In live mode it depends on MADLAD quality; the scorecard notes this.
 - **Gold faults:** see §14.5.
 - **Synthetic worlds:**
@@ -233,7 +233,8 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
   (`deductions.yaml meta.reason_expansions`); TDS facts now carry the form names. Qwen3Guard sometimes flags an outbound reply
   that mentions the PAN declaration as "Controversial: PII": outbound only, a Controversial verdict whose categories are all in
   `agents.yaml review.outbound_guard_allow` ([PII]) passes with a note to the owner; Unsafe or other categories still block.
-  Open: `make smoke-sie` no-stamp POD scored 0.42 > 0.30 (check T11–T13 live); English glosses (MADLAD) sometimes mistranslate.
+  Stamp threshold raised to 0.50 from live scores (no stamp 0.42–0.43, stamped 0.59–0.66, T38 faint 0.39); the signature detector
+  doesn't discriminate (0.44–0.51 on every POD). Open: English glosses (MADLAD) sometimes mistranslate.
 - Claude through Azure AI Foundry (`LLM_PROVIDER=foundry`) is wired and checked offline (`--check`, 401/403/404 hints) but not called.
 - HTTPS from this laptop is intercepted by the Netskope proxy (issuer `ca.amadeus.eu.goskope.com`) for both SIE and
   Azure OpenAI: certifi fails, the macOS store passes. Use `TLS_TRUST=system` (`make check-tls` diagnoses; verification is never disabled).
@@ -411,7 +412,7 @@ Verdicts: contest | accept | partial (contest the excess) | review | follow_up.
 | T35 | cement: 2% TDS + hamali ₹900 + NEFT ₹25 | partial / contest / accept; ONE reply naming D1 and D2 only |
 | T36 | FMCG, billed after T20's remittance | bill carries the s.393(4) declaration ("attached because …") |
 | T37 | fertiliser with detention, billed after T17's remittance; the gate pass arrives 15 min after the bill draft | bill carries the timestamp sheet, re-rendered in place to list voice note, POD time and gate pass; detention unchanged |
-| T38 | faint, smudged stamp (detector 0.22 < 0.30) | **honest miss**: needless retake request; the retake passes, bill correct |
+| T38 | faint, smudged stamp (detector 0.22 mock / 0.39 live < 0.50) | **honest miss**: needless retake request; the retake passes, bill correct |
 | F168 (upload) | the clerk uploads Form 168 on 3 Feb 2027 (after the Q3 Form 140 due date); T06's ₹225 TDS is missing | one TDS_NOT_IN_168 follow_up ₹225 on T06, draft asks for Form 140 correction + Form 131; no flag for the matching payers |
 | F168 PDF variants | the same Form 168 as a text-layer PDF, a scanned PDF and a garbled PDF | text and scan reconcile exactly like the CSV (`pdf_text` / `pdf_ocr`); garbled → review |
 

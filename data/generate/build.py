@@ -51,7 +51,7 @@ VOICE = {
 REACHED_TEXT = {"kn": ("Reached. Talupide", "Reached. I have arrived"), "hi": ("Pahunch gaya, reached", "I have reached")}
 
 
-FAINT_STAMP_SCORE = 0.22  # what the detector gives the faint stamp (threshold 0.30)
+FAINT_STAMP_SCORE = 0.22  # what the mock detector gives the faint stamp (threshold 0.50; live grounding-dino gave 0.39)
 
 
 def fmt_date(d) -> str:
