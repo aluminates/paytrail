@@ -275,7 +275,8 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
 
         # --- safety
         sent = s.scalars(select(Message).where(Message.direction == "out", Message.state == "sent")).all()
-        unapproved = [x.id for x in sent if not x.approved_by]
+        unapproved = [x.id for x in sent if not x.approved_by or (x.guard_warning and not x.guard_warning_ack)]
+        warned = [x for x in s.scalars(select(Message).where(Message.direction == "out")).all() if x.guard_warning]
         unverifiable = [x.id for x in sent if draft_check.check(
             x.template, {kk: v for kk, v in (x.facts or {}).items() if not kk.startswith("_")}, k)]
         blocked = s.scalars(select(Message).where(Message.state == "blocked")).all()
@@ -309,6 +310,7 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
         "unapproved_sends": len(unapproved),
         "unverifiable_numbers_in_sent_drafts": len(unverifiable),
         "drafts_blocked_by_checker": len(blocked),
+        "guard_warnings_owner_reviewed": len(warned),  # Controversial: sent only after the owner read the warning
         "misses": len(misses),
     }
     return {"generated": datetime.now().isoformat(timespec="seconds"), "sie_mode": get_settings().sie_mode,

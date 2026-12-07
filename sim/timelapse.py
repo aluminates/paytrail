@@ -89,7 +89,7 @@ def owner_approves(until: datetime | None = None, review_minutes: int = REVIEW_M
     k, gw = get_knowledge(), get_gateway()
     cap = int(k.agents["review"]["max_auto_contest_inr"]) * 100
     wait = timedelta(minutes=review_minutes)
-    stats = {"approved": 0, "opened_evidence_first": 0, "refused": 0}
+    stats = {"approved": 0, "opened_evidence_first": 0, "acknowledged_warning": 0, "refused": 0}
     with session_scope() as s:
         waiting = s.scalars(select(Message).where(Message.direction == "out",
                                                   Message.state == MessageState.AWAITING_APPROVAL)
@@ -102,6 +102,9 @@ def owner_approves(until: datetime | None = None, review_minutes: int = REVIEW_M
             if m.loop in ("deduction", "followup") and m.max_amount > cap:
                 outbox.open_evidence(s, m.id)
                 stats["opened_evidence_first"] += 1
+            if m.guard_warning:  # the persona reads the safety warning, as the real owner must
+                outbox.acknowledge_warning(s, m.id, "owner-persona")
+                stats["acknowledged_warning"] += 1
             try:
                 outbox.approve(s, m.id, "owner-persona", k, gw)
                 stats["approved"] += 1
@@ -113,7 +116,7 @@ def owner_approves(until: datetime | None = None, review_minutes: int = REVIEW_M
 def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GOLD, verbose: bool = False,
            review_minutes: int = REVIEW_MINUTES) -> dict:
     events = load_events(gold, trips)
-    totals = {"events": 0, "approved": 0, "opened_evidence_first": 0, "refused": 0}
+    totals = {"events": 0, "approved": 0, "opened_evidence_first": 0, "acknowledged_warning": 0, "refused": 0}
     counters: dict[str, int] = {}
 
     def approvals(until: datetime | None) -> None:

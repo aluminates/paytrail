@@ -354,6 +354,8 @@ class Message(Base):
     agent_run_id: Mapped[int | None] = mapped_column(Integer)
     max_amount: Mapped[int] = mapped_column(BigInteger, default=0)
     evidence_opened: Mapped[bool] = mapped_column(Boolean, default=False)
+    guard_warning: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # {verdict, categories, note}: owner must read
+    guard_warning_ack: Mapped[str | None] = mapped_column(String(40))  # who acknowledged it, before approving
     approved_by: Mapped[str | None] = mapped_column(String(40))
     provider_message_id: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

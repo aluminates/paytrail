@@ -23,7 +23,8 @@ class Decision(BaseModel):
 def _msg(m: Message) -> dict:
     return {"id": m.id, "audience": m.audience, "to": m.to, "language": m.language, "loop": m.loop, "state": m.state,
             "text": m.text, "gloss_en": m.gloss_en, "template": m.template, "problems": m.problems,
-            "attachments": m.attachments, "tailoring": (m.facts or {}).get("_tailoring", []), "max_amount": m.max_amount, "evidence_opened": m.evidence_opened,
+            "attachments": m.attachments, "tailoring": (m.facts or {}).get("_tailoring", []), "max_amount": m.max_amount,
+            "evidence_opened": m.evidence_opened, "guard_warning": m.guard_warning, "guard_warning_ack": m.guard_warning_ack,
             "trip_id": m.trip_id, "case_id": m.case_id, "created_at": m.created_at, "sent_at": m.sent_at}
 
 
@@ -40,6 +41,15 @@ def list_messages(state: str | None = None) -> list[dict]:
 def open_evidence(message_id: int) -> dict:
     with session_scope() as s:
         return _msg(outbox.open_evidence(s, message_id))
+
+
+@router.post("/messages/{message_id}/acknowledge-warning")
+def acknowledge_warning(message_id: int, decision: Decision) -> dict:
+    with session_scope() as s:
+        try:
+            return _msg(outbox.acknowledge_warning(s, message_id, decision.by))
+        except outbox.ApprovalRefused as error:
+            raise HTTPException(404, str(error)) from error
 
 
 @router.post("/messages/{message_id}/approve")

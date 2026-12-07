@@ -17,13 +17,14 @@ from podpay.read.sie_client import SIEGateway
 from podpay.verify import draft_check
 from podpay.verify.draft_check import fact
 
+# Name who stamps and why: the receiver at the warehouse acknowledges the delivery on the POD.
 MOCK_TEXT = {
-    "kn": "ನಮಸ್ಕಾರ. LR {{fact:lr_no}} ರ POD ನಲ್ಲಿ ಸ್ಟಾಂಪ್ ಅಥವಾ ಸಹಿ ಸರಿಯಾಗಿ ಕಾಣುತ್ತಿಲ್ಲ. "
-          "ದಯವಿಟ್ಟು ಹೊರಡುವ ಮೊದಲು ಸ್ಟಾಂಪ್ ಮತ್ತು ಸಹಿ ಹಾಕಿಸಿ ಹೊಸ ಫೋಟೋ ಕಳುಹಿಸಿ.",
-    "hi": "नमस्ते। LR {{fact:lr_no}} की POD पर मुहर या साइन साफ़ नहीं दिख रहे। "
-          "कृपया निकलने से पहले मुहर और साइन लगवाकर नई फोटो भेजें।",
-    "en": "Hello. The POD for LR {{fact:lr_no}} is missing a clear stamp or signature. "
-          "Please get it stamped and signed before you leave and send a new photo.",
+    "kn": "ನಮಸ್ಕಾರ. LR {{fact:lr_no}} ರ ಡೆಲಿವರಿ ಪ್ರತಿ (POD) ಮೇಲೆ ಸ್ವೀಕೃತಿ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ. "
+          "ದಯವಿಟ್ಟು ಗೋದಾಮಿನಲ್ಲಿ ಸರಕು ಸ್ವೀಕರಿಸಿದವರಿಗೆ ಅವರ ಕಂಪನಿಯ ಮುದ್ರೆ ಮತ್ತು ಸಹಿ ಹಾಕಲು ಕೇಳಿ, ನಂತರ ಹೊಸ ಫೋಟೋ ಕಳುಹಿಸಿ.",
+    "hi": "नमस्ते। LR {{fact:lr_no}} की डिलीवरी कॉपी (POD) पर पावती साफ़ नहीं है। "
+          "कृपया गोदाम पर माल लेने वाले से उनकी कंपनी की मुहर और हस्ताक्षर लगवाएँ, फिर नई फोटो भेजें।",
+    "en": "Hello. The delivery copy (POD) for LR {{fact:lr_no}} does not show a clear acknowledgement. "
+          "Please ask the receiver at the warehouse to put their company stamp and signature on it, then send a new photo.",
 }
 
 

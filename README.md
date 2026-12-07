@@ -237,7 +237,9 @@ tests/            unit, integration, gold regression
 4. **No send tool.** The outbox sends only approved rows. Disputes above ₹10,000 need the evidence opened first.
 5. **PII is masked before Claude** (regex plus pii-redact) and unmasked only in the outbox.
 6. **Bounded runs.** A step limit and one revision; a failed run goes to the human review queue.
-7. **Guard on both sides.** Inbound shipper text and outbound drafts both pass Qwen3Guard.
+7. **Guard on both sides.** Inbound shipper text and outbound drafts both pass Qwen3Guard. Outbound drafts are judged in
+   context (the situation, then the draft); Unsafe blocks, Controversial waits with a yellow warning the owner must tick
+   before Approve is enabled (`knowledge/agents.yaml` → `guard`).
 
 ## Changing a rule
 

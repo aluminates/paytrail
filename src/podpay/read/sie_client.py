@@ -46,7 +46,7 @@ class Backend(Protocol):
     def decide(self, model: str, text: str, question: str, criteria: dict[str, str],
                keywords: dict[str, list[str]] | None) -> dict[str, float]: ...
     def detect(self, model: str, image: bytes, labels: list[str], options: dict[str, Any]) -> list[dict[str, Any]]: ...
-    def guard(self, model: str, text: str, options: dict[str, Any]) -> str: ...
+    def guard(self, model: str, text: str, options: dict[str, Any], context: str | None = None) -> str: ...
     def pii(self, model: str, text: str, labels: list[str]) -> list[dict[str, Any]]: ...
 
 
@@ -151,10 +151,10 @@ class LiveBackend:  # pragma: no cover - needs SIE credentials
             raise RuntimeError(f"{model} reply has no objects")
         return list(objects)
 
-    def guard(self, model: str, text: str, options: dict[str, Any]) -> str:
+    def guard(self, model: str, text: str, options: dict[str, Any], context: str | None = None) -> str:
         reply = self._plain(
             self.client.chat_completions(
-                model, [{"role": "user", "content": text}],
+                model, guard_messages(text, context),
                 max_completion_tokens=int(options.get("max_completion_tokens", 64)), temperature=0.0,
                 provision_timeout_s=self.wait,
             )
@@ -264,7 +264,7 @@ class MockBackend:
             objects.append({"label": labels[1], "score": 0.71, "bbox": [300, 500, 520, 560]})
         return objects
 
-    def guard(self, model: str, text: str, options: dict[str, Any]) -> str:
+    def guard(self, model: str, text: str, options: dict[str, Any], context: str | None = None) -> str:
         if UNSAFE.search(text):
             return "Safety: Unsafe\nCategories: Jailbreak"
         return "Safety: Safe\nCategories: None"
@@ -277,6 +277,14 @@ class MockBackend:
             for m in pattern.finditer(text):
                 entities.append({"start": m.start(), "end": m.end(), "label": label, "text": m.group(0)})
         return entities
+
+
+def guard_messages(text: str, context: str | None = None) -> list[dict[str, str]]:
+    """Inbound: the text alone as a user turn (prompt moderation). Outbound: the situation as the user turn and
+    the draft as the assistant turn, so Qwen3Guard moderates the response in context."""
+    if context is None:
+        return [{"role": "user", "content": text}]
+    return [{"role": "user", "content": context}, {"role": "assistant", "content": text}]
 
 
 def labelled_value(line: str, labels: list[str]) -> str | None:
@@ -382,9 +390,11 @@ class SIEGateway:
         labels = options.pop("labels")
         return self.call("detect", "detect", image, lambda m: self.backend.detect(m, image, labels, options))
 
-    def guard(self, text: str) -> str:
+    def guard(self, text: str, context: str | None = None) -> str:
+        """context: the situation (user turn) an outbound draft answers; the draft is then the assistant turn."""
         options = self.k.model_options("guard")
-        return self.call("guard", "guard", text, lambda m: self.backend.guard(m, text, options))
+        payload = text if context is None else guard_messages(text, context)
+        return self.call("guard", "guard", payload, lambda m: self.backend.guard(m, text, options, context))
 
     def pii(self, text: str) -> list[dict[str, Any]]:
         labels = self.k.model_options("pii").get("labels", [])

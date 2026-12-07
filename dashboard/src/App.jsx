@@ -48,6 +48,19 @@ function Approvals() {
         <div key={m.id} className={m.state === "superseded" ? "bubble superseded" : "bubble"}>
           <div className="meta">#{m.id} · {m.loop} → {m.audience} ({m.language}) · trip {m.trip_id ?? "—"}
             {m.max_amount > 0 && <> · up to {inr(m.max_amount)}</>}</div>
+          {m.guard_warning && (
+            <div className="warn-banner">
+              <b>Safety check: {m.guard_warning.verdict}</b>
+              {m.guard_warning.categories?.length > 0 && <> ({m.guard_warning.categories.join(", ")})</>}. {m.guard_warning.note}
+              {m.state === "awaiting_approval" && (
+                <label className="ack">
+                  <input type="checkbox" checked={!!m.guard_warning_ack}
+                    onChange={() => !m.guard_warning_ack && act(() => post(`/messages/${m.id}/acknowledge-warning`, { by: "owner" }))} />
+                  {" "}I have read the warning{m.guard_warning_ack ? ` (${m.guard_warning_ack})` : ""}
+                </label>
+              )}
+            </div>
+          )}
           <pre>{m.text || m.template}</pre>
           {m.gloss_en && <div className="gloss">English: {m.gloss_en}</div>}
           {m.problems?.length > 0 && <div className="err">{m.problems.join("; ")}</div>}
@@ -57,7 +70,9 @@ function Approvals() {
           )}
           {m.state === "awaiting_approval" && (
             <div className="row">
-              <button className="ok" onClick={() => act(() => post(`/messages/${m.id}/approve`, { by: "owner" }))}>Approve and send</button>
+              <button className="ok" disabled={!!m.guard_warning && !m.guard_warning_ack}
+                title={m.guard_warning && !m.guard_warning_ack ? "Read the safety warning first" : ""}
+                onClick={() => act(() => post(`/messages/${m.id}/approve`, { by: "owner" }))}>Approve and send</button>
               <button onClick={() => act(() => post(`/messages/${m.id}/open-evidence`))}>Open evidence</button>
               <button className="no" onClick={() => { const note = prompt("What should change?"); if (note) act(() => post(`/messages/${m.id}/reject`, { by: "owner", note })); }}>Reject</button>
             </div>

@@ -448,14 +448,9 @@ def test_late_evidence_that_changes_detention_rebuilds_the_bill(env):
                for n in notes)
 
 
-@pytest.mark.parametrize("answer,state", [
-    ("Safety: Controversial\nCategories: PII", "awaiting_approval"),          # allowed outbound, with a note
-    ("Safety: Controversial\nCategories: PII, Violent", "blocked"),
-    ("Safety: Unsafe\nCategories: PII", "blocked"),
-])
-def test_outbound_guard_lets_pii_only_controversial_through_with_a_note(env, monkeypatch, answer, state):
+def _guarded_draft(env, monkeypatch, answer, loop="pod_gate"):
+    """A retake draft whose guard answer is fixed; returns (message id, captured guard calls)."""
     from data.generate.load import load
-    from podpay.channel.provider import get_provider
     from podpay.db.session import session_scope
     from podpay.knowledge import get_knowledge
     from podpay.outbox import outbox
@@ -463,18 +458,53 @@ def test_outbound_guard_lets_pii_only_controversial_through_with_a_note(env, mon
 
     load(env["seed"])
     gw = get_gateway()
-    monkeypatch.setattr(gw, "guard", lambda text: answer)
+    calls = []
+    monkeypatch.setattr(gw.backend, "guard", lambda model, text, options, context=None: calls.append((text, context)) or answer)
     monkeypatch.setattr(outbox, "gloss", lambda g, text, lang: text)
     with session_scope() as s:
-        m = outbox.create_draft(s, get_knowledge(), gw, audience="shipper", to="+919900000201", language="en",
-                                template="Our declaration with PAN was filed on {{fact:d}}.",
-                                facts={"d": {"value": "2026-04-03", "kind": "date", "evidence_id": None}}, loop="deduction")
-        assert m.state == state
-        if state == "awaiting_approval":
-            assert m.history[-1]["note"].startswith("guard: Controversial ['PII'] (allowed outbound")
-            msg_id = m.id
-        else:
-            assert m.problems[0].startswith("guard:")
-    if state == "awaiting_approval":
-        sent = [r for r in get_provider().sent if r["to"] == "+910000000001" and f"Draft #{msg_id}" in r["text"]]
-        assert sent and "Note: guard: Controversial ['PII']" in sent[-1]["text"]
+        m = outbox.create_draft(s, get_knowledge(), gw, audience="driver", to="+919845000101", language="en",
+                                template="Please ask the receiver at the warehouse to put their company stamp and "
+                                         "signature on the POD for LR {{fact:lr_no}}, then send a new photo.",
+                                facts={"lr_no": {"value": "4511", "kind": "ref", "evidence_id": None}}, loop=loop)
+        return m.id, calls
+
+
+def test_outbound_guard_sees_the_situation_then_the_draft(env, monkeypatch):
+    from podpay.knowledge import get_knowledge
+    from podpay.read.sie_client import guard_messages
+
+    _, calls = _guarded_draft(env, monkeypatch, "Safety: Safe\nCategories: None")
+    text, context = calls[0]
+    assert context == " ".join(get_knowledge().agents["guard"]["outbound_context"]["pod_gate"].split())
+    assert guard_messages(text, context) == [{"role": "user", "content": context}, {"role": "assistant", "content": text}]
+    assert guard_messages("shipper reply") == [{"role": "user", "content": "shipper reply"}]  # inbound: one user turn
+
+
+def test_controversial_draft_waits_with_a_warning_the_owner_must_acknowledge(env, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from podpay.api.main import create_app
+    from podpay.channel.provider import get_provider
+
+    msg_id, _ = _guarded_draft(env, monkeypatch, "Safety: Controversial\nCategories: Non-violent Illegal Acts")
+    client = TestClient(create_app())
+    draft = next(m for m in client.get("/api/messages?state=awaiting_approval").json() if m["id"] == msg_id)
+    assert draft["guard_warning"]["verdict"] == "Controversial" and draft["guard_warning"]["categories"] == ["Non-violent Illegal Acts"]
+    assert "acknowledgement" in draft["guard_warning"]["note"] and draft["guard_warning_ack"] is None
+    note = next(r for r in get_provider().sent if r["to"] == "+910000000001" and f"Draft #{msg_id}" in r["text"])
+    assert "⚠ Safety check: Controversial (Non-violent Illegal Acts)" in note["text"]
+    assert note["buttons"][0][0] == f"approve_ack:{msg_id}"
+    refused = client.post(f"/api/messages/{msg_id}/approve", json={"by": "owner"})
+    assert refused.status_code == 409 and "acknowledge" in refused.json()["detail"]
+    assert client.post(f"/api/messages/{msg_id}/acknowledge-warning", json={"by": "owner"}).json()["guard_warning_ack"] == "owner"
+    assert client.post(f"/api/messages/{msg_id}/approve", json={"by": "owner"}).json()["state"] == "sent"
+
+
+def test_unsafe_draft_is_blocked(env, monkeypatch):
+    from podpay.db.models import Message
+    from podpay.db.session import session_scope
+
+    msg_id, _ = _guarded_draft(env, monkeypatch, "Safety: Unsafe\nCategories: Violent")
+    with session_scope() as s:
+        m = s.get(Message, msg_id)
+        assert m.state == "blocked" and m.problems == ["guard: Unsafe ['Violent']"] and m.guard_warning is None

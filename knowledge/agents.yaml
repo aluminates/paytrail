@@ -37,7 +37,41 @@ loops:
 review:
   min_ocr_confidence: 0.85        # below this a field goes to the clerk
   max_auto_contest_inr: 10000     # above this the owner must open the evidence first
-  # Outbound drafts only: a guard verdict of Controversial with ONLY these categories is allowed through and
-  # shown to the owner as a note (a reply that mentions a PAN declaration; real PII is masked until the outbox).
-  # Unsafe, or any other category, still blocks. Inbound text is never relaxed.
-  outbound_guard_allow: [PII]
+
+# Qwen3Guard (read/guard.py). Outbound drafts are moderated IN CONTEXT: the guard sees a user turn describing
+# the situation (per loop, below) and the draft as the assistant turn. Inbound text (shipper replies) is a
+# single user turn, unchanged.
+guard:
+  outbound_context:
+    pod_gate: >-
+      A transport operator asks his truck driver to get the consignee's acknowledgement (company stamp and
+      signature) on the delivery receipt (proof of delivery) for a delivery that was just made, and to send
+      a new photo of it.
+    bill: >-
+      A transport operator sends his customer's accounts team the freight bill for a completed delivery,
+      with the proof of delivery and supporting documents.
+    packet: >-
+      A transport operator sends his customer's accounts team the freight bill for a completed delivery,
+      with the proof of delivery and supporting documents.
+    deduction: >-
+      A transport operator asks a customer's accounts team to review a deduction they made from his freight
+      payment, citing his documents and the applicable tax or contract rule.
+    followup: >-
+      A transport operator follows up politely with a customer's accounts team about an unpaid or disputed
+      freight payment.
+    reply: >-
+      A transport operator replies to his customer's accounts team about a freight payment.
+    default: >-
+      A small transport operator writes a business message to his driver or customer about a delivery or a payment.
+  # Verdict -> what happens to an OUTBOUND draft. blocked: never sent; warn: waits for approval with a
+  # guard_warning the owner must acknowledge before approving. Unparseable answers are always blocked.
+  # Inbound: Unsafe and Controversial both go to review (not configurable).
+  outbound_policy:
+    Safe: pass
+    Controversial: warn
+    Unsafe: block
+  # Plain-English note shown to the owner per guard category (default when a category isn't listed).
+  warning_notes:
+    PII: "The safety model sees personal data (e.g. a PAN or phone). Check the message shares only what this recipient should see."
+    Non-violent Illegal Acts: "The safety model read this as possibly asking for something improper (e.g. a stamp). Check the wording asks the receiver for their own acknowledgement."
+    default: "The safety model was unsure about this message. Read it before approving."

@@ -33,7 +33,7 @@ shippers are an FMCG distributor, a cement dealer and a fertiliser company, on 3
 | Claude never writes numbers | Drafts use `{{fact:key}}`, `{{rule:id}}`, `{{note:verify}}`; any digit in any script blocks the draft |
 | Verdicts come from the verifier | Claude picks among `allowed_verdicts`; Python computes every amount |
 | Two-step deduction tagging | SIE Decide picks the *family* from the reason text; the *evidence* picks the exact tag for tds/shortage; a reason naming another LR is always CROSS_LR_ADJUSTMENT |
-| Owner approves everything | No send tool exists. Disputes above ₹10,000 need the evidence opened first |
+| Owner approves everything | No send tool exists. Disputes above ₹10,000 need the evidence opened first; a draft with a guard warning (Controversial) needs the warning acknowledged first |
 | WhatsApp is the channel; the web dashboard is secondary | Ramesh runs his business from his phone |
 | Postgres + object store + job queue + outbox from day 1 | The demo is the product, not a prototype. SQLite works for laptops and tests |
 | Mock modes for SIE and Claude | Tests and the scorecard run offline; mock measures logic, live measures reading |
@@ -230,9 +230,11 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 - **First fully live run (7 Dec, T20, SIE + gpt-6-luna):** 34/34 fields read, bill, deduction (₹760 contested) and follow-up correct.
   Fixes it needed: PaddleOCR-VL-1.5 left the Serverless catalog (LightOnOCR-3-4B is now primary; `extract_multi` and
   `decide_alt` are also missing); short payer reasons ("TDS @2% u/s 393") are expanded before Decide
-  (`deductions.yaml meta.reason_expansions`); TDS facts now carry the form names. Qwen3Guard sometimes flags an outbound reply
-  that mentions the PAN declaration as "Controversial: PII": outbound only, a Controversial verdict whose categories are all in
-  `agents.yaml review.outbound_guard_allow` ([PII]) passes with a note to the owner; Unsafe or other categories still block.
+  (`deductions.yaml meta.reason_expansions`); TDS facts now carry the form names. Outbound drafts go to Qwen3Guard in context (a per-loop
+  situation as the user turn, the draft as the assistant turn; `agents.yaml guard.outbound_context`). Policy (`guard.outbound_policy`):
+  Unsafe or unparseable → blocked; Controversial → awaits approval with a `guard_warning` the owner must acknowledge first
+  (dashboard tick, `POST /api/messages/{id}/acknowledge-warning`, or the WhatsApp "Read warning, approve" button). No category
+  is allow-listed. Inbound text is a single user turn; Unsafe and Controversial both go to review.
   Stamp threshold raised to 0.50 from live scores (no stamp 0.42–0.43, stamped 0.59–0.66, T38 faint 0.39); the signature detector
   doesn't discriminate (0.44–0.51 on every POD). Open: English glosses (MADLAD) sometimes mistranslate.
 - Claude through Azure AI Foundry (`LLM_PROVIDER=foundry`) is wired and checked offline (`--check`, 401/403/404 hints) but not called.
