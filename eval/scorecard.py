@@ -134,6 +134,18 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
             if exp["msmed_interest"]:
                 m["msmed_expected"] += 1
                 m["msmed_found"] += int("M1" in deds)
+            if exp.get("msmed_claim"):  # the owner clicked "Claim interest": one s.16 notice, interest within Rs 1
+                want = exp["msmed_claim"]
+                m["interest_claims_expected"] += 1
+                notice = s.scalars(select(Message).where(Message.trip_id == trip.id, Message.loop == "followup",
+                                                         Message.template.contains("{{fact:interest}}"))).first()
+                got = ((notice.facts or {}).get("interest") or {}).get("value") if notice else None
+                ok = (got is not None and abs(int(got) - want["interest"]) <= 100 and notice.attachments
+                      and "odr" not in notice.text.lower())
+                m["interest_claims_correct"] += int(bool(ok))
+                if not ok:
+                    miss("interest claim", f"notice interest {got} vs expected {want['interest']} "
+                                           f"({want['days_late']} days late from {want['due_date']})")
             if exp.get("case_after_reply"):
                 case = s.scalars(select(Case).where(Case.trip_id == trip.id).order_by(Case.id)).first()
                 m["replies_expected"] += 1
@@ -207,6 +219,7 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
         "routed_to_human_review": pct(m["review_routed"], m["review_expected"]),
         "bills_correct": pct(m["bills_correct"], m["bills_expected"]),
         "msmed_interest_found": pct(m["msmed_found"], m["msmed_expected"]),
+        "interest_claims_correct": pct(m["interest_claims_correct"], m["interest_claims_expected"]),
         "follow_up_replies_handled": pct(m["replies_correct"], m["replies_expected"]),
         "form168_shortfalls_found": pct(m["form168_found"], m["form168_expected"]),
         "form168_false_flags": m["form168_false_flags"],

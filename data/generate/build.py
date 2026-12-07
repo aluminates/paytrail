@@ -115,6 +115,22 @@ class TripWriter:
         (self.folder / "expected.yaml").write_text(yaml.safe_dump(expected, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
+def msmed_claim(principal: int, accepted, credit_days: int, paid_on) -> dict:
+    """s.16 interest by independent arithmetic: full monthly rests, then the part month pro rata.
+    Constants (45-day cap, 3x multiplier, Bank Rate series) come from knowledge/rules/msmed.yaml."""
+    rules = yaml.safe_load((ROOT / "knowledge" / "rules" / "msmed.yaml").read_text(encoding="utf-8"))["rules"]
+    due = accepted + timedelta(days=min(credit_days, int(rules["msmed.payment_period"]["max_agreed_days"])))
+    series = sorted((str(day), float(rate)) for day, rate in rules["msmed.interest"]["bank_rate_series"].items())
+    bank_rate = [rate for day, rate in series if day <= due.isoformat()][-1]
+    monthly = int(rules["msmed.interest"]["multiplier"]) * bank_rate / 12
+    days = (paid_on - due).days
+    month_len = 365 / 12
+    full = int(days // month_len)
+    part = (days - full * month_len) / month_len
+    interest = principal * ((1 + monthly) ** full * (1 + monthly * part) - 1)
+    return {"interest": round(interest), "due_date": due.isoformat(), "days_late": days}
+
+
 def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: list | None = None) -> tuple[dict, dict]:
     sh = SHIPPERS[spec.shipper]
     km = sh["routes"][spec.route]
@@ -260,6 +276,10 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
             exp.append({"line_ref": "M1", "tag": "MSMED_INTEREST_OMITTED", "verdict": "review", "contest_amount": None})
         expected["deductions"] = exp
         utr = f"NEFTN{pay_at:%y%m%d}{spec.lr_no}"
+        if spec.fault == "clean_paid_late_msmed":  # the owner later clicks "Claim interest" on this bill
+            expected["msmed_claim"] = msmed_claim(total, signed.date(), contract["credit_days"], pay_at.date())
+            w.events.append({"at": (pay_at + timedelta(days=1)).isoformat(), "from": "owner",
+                             "type": "owner_claims_interest", "lr_no": spec.lr_no})
         if tds_paid is not None:
             tds_paid += [{"trip": spec.code, "shipper": spec.shipper, "date": pay_at.date(), "paid": total, "tds": amount}
                          for _, reason, amount, _ in lines if reason.startswith("TDS")]

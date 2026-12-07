@@ -136,3 +136,23 @@ def test_tds_on_gst_partial_excludes_gst(k):
     tag = engine.refine(None, "tds", ctx, k)
     ev = engine.evaluate(tag, ctx, k)
     assert tag == "TDS_ON_GST" and [(a.verdict, a.amount) for a in ev.allowed] == [("partial", 18_000)]
+
+
+def test_msmed_interest_statement(k):
+    st, _ = msmed.statement(2_100_000, date(2026, 10, 12), 60, True, date(2026, 12, 7), True, "micro",
+                            date(2023, 6, 1), k)
+    assert st.due == date(2026, 11, 26) and st.days_late == 11 and st.full_months == 0 and st.part_days == 11
+    assert st.bank_rate == 0.0575 and round(st.annual_rate, 6) == 0.1725  # rate in force on the appointed day
+    assert 10_800 < st.interest < 11_000 and st.facts()["days_late"]["value"] == 11
+    assert msmed.statement(2_100_000, date(2026, 10, 12), 60, True, date(2026, 11, 20), True, "micro",
+                           date(2023, 6, 1), k)[0] is None  # paid on time
+    none, why = msmed.statement(2_100_000, date(2026, 10, 12), 60, True, date(2026, 12, 7), True, "medium",
+                                date(2023, 6, 1), k)
+    assert none is None and "micro or small" in why
+
+
+def test_followup_drafts_never_mention_odr():
+    from podpay.agents.followup import ODR
+
+    assert ODR.search("we will file on the MSME ODR portal") and ODR.search("{{rule:msmed.recovery}}")
+    assert not ODR.search("Under {{rule:msmed.interest}} interest of {{fact:interest}} is payable")

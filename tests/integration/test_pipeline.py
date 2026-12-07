@@ -182,3 +182,27 @@ def test_unreadable_form168_goes_to_review(env):
                               "amounts are shown in the portal.", "text/plain")
     with session_scope() as s:
         assert s.scalars(select(ReviewItem).where(ReviewItem.reason == "form168_unparsed")).first() is not None
+
+
+def test_owner_claims_interest_on_a_late_paid_bill(env):
+    from fastapi.testclient import TestClient
+
+    from podpay.api.main import create_app
+    from podpay.db import repositories as repo
+    from podpay.db.models import Evidence, Message, Trip
+    from podpay.db.session import session_scope
+
+    _run(env, ["T07", "T01"])
+    with session_scope() as s:
+        t07, t01 = (s.scalars(select(Trip).where(Trip.code == c)).one() for c in ("T07", "T01"))
+        late, on_time = repo.bill_for_trip(s, t07.id).id, repo.bill_for_trip(s, t01.id).id
+    client = TestClient(create_app())
+    assert client.post(f"/api/bills/{on_time}/claim-interest").status_code == 409  # paid on time: nothing to claim
+    r = client.post(f"/api/bills/{late}/claim-interest")
+    assert r.status_code == 200
+    with session_scope() as s:
+        notice = s.get(Message, r.json()["message_id"])
+        assert notice.state == "awaiting_approval" and notice.loop == "followup"
+        assert all(p in notice.template for p in ("{{fact:interest}}", "{{fact:due_date}}", "{{fact:days_late}}"))
+        assert notice.facts["interest"]["value"] < 50_000  # under the Rs 500 automatic minimum, still drafted
+        assert s.get(Evidence, notice.attachments[0]).data["role"] == "interest_statement"

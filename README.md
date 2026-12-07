@@ -91,6 +91,16 @@ The model id and limits (`max_steps`, `max_revisions`) are in `knowledge/agents.
 default is `claude-sonnet-5-5`; `CLAUDE_DEPLOYMENT` overrides it. Errors log the Foundry
 `request-id` / `apim-request-id` headers for support tickets.
 
+## 3a. MSMED interest (owner-triggered)
+
+A micro or small Udyam-registered operator must be paid within 45 days of acceptance (15 without a
+written agreement); after that, s.16 interest runs at 3x the RBI Bank Rate with monthly rests. A
+late remittance adds an `M1` line. On the Deductions page, **Claim interest** on that line (or
+`POST /api/bills/{id}/claim-interest`, `POST /api/cases/{id}/claim-interest`) drafts an s.16
+notice with the interest statement attached (principal, due date, days late, Bank Rate on the
+appointed day, interest). An owner's click skips the ₹500 minimum of the automatic suggestion,
+but the notice still waits for approval. Drafts never mention ODR.
+
 ## 3b. A forward-charge operator (second gold set)
 
 Ramesh bills under reverse charge (no GST on his bills). `data/gold_fcm` is a second, separate

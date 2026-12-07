@@ -70,6 +70,15 @@ def mark_gstr1_reported(lr_no: str) -> None:
             bill.gstr1_reported = True
 
 
+def owner_claims_interest(lr_no: str) -> None:
+    from podpay.orchestrator.workflows import claim_interest
+
+    with session_scope() as s:
+        trip = repo.trip_by_lr(s, lr_no)
+        bill_id = repo.bill_for_trip(s, trip.id).id
+    claim_interest(bill_id=bill_id)
+
+
 def owner_approves() -> dict[str, int]:
     k, gw = get_knowledge(), get_gateway()
     cap = int(k.agents["review"]["max_auto_contest_inr"]) * 100
@@ -98,6 +107,8 @@ def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GO
         counters[trip] = counters.get(trip, 0) + 1
         if event["type"] == "gstr1_reported":  # the clerk ticks the box on the dashboard
             mark_gstr1_reported(event["lr_no"])
+        elif event["type"] == "owner_claims_interest":  # the owner clicks "Claim interest" on the bill
+            owner_claims_interest(event["lr_no"])
         else:
             ingest(parse_mock_payload(to_payload(trip, counters[trip], event, folder)))
         tick()

@@ -135,7 +135,10 @@ function Deductions() {
       <tbody>{rows && rows.map((d) => (
         <tr key={d.id} title={d.checks.map((c) => `${c.outcome}: ${c.detail}`).join("\n")}>
           <td>{d.trip_id}</td><td>{d.line_ref}</td><td>{d.reason}</td><td>{inr(d.amount)}</td><td>{d.tag}</td>
-          <td className={d.verdict}>{d.verdict || d.allowed?.[0]?.verdict}</td><td>{inr(d.contest_amount)}</td><td className="muted">{d.rule_ids?.join(", ")}</td>
+          <td className={d.verdict}>{d.verdict || d.allowed?.[0]?.verdict}</td>
+          <td>{d.tag === "MSMED_INTEREST_OMITTED"
+            ? <>interest {inr(d.amount)} <button onClick={() => post(`/bills/${d.bill_id}/claim-interest`).then((r) => alert(`Interest notice drafted (#${r.message_id}): see Approvals`)).catch((e) => alert(e.message))}>Claim interest</button></>
+            : inr(d.contest_amount)}</td><td className="muted">{d.rule_ids?.join(", ")}</td>
         </tr>))}</tbody>
     </table>
     </>

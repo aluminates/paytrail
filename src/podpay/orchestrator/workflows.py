@@ -466,6 +466,34 @@ def followup_due(case_id: int) -> None:
             run_followup(session, case, k, gw, reply_class=None)
 
 
+def claim_interest(*, case_id: int | None = None, bill_id: int | None = None) -> int | None:
+    """The owner's click: draft an s.16 interest notice for a case or a bill (late-paid or overdue).
+    Returns the draft's message id; None when nothing is claimable (a review item says why)."""
+    k, gw = get_knowledge(), get_gateway()
+    with session_scope() as session:
+        if case_id is not None:
+            case = session.get(Case, case_id)
+        else:
+            bill = session.get(Bill, bill_id)
+            trip = session.get(Trip, bill.trip_id)
+            case = session.scalars(select(Case).where(Case.trip_id == trip.id, Case.status == "open")
+                                   .order_by(Case.id.desc())).first()
+            if case is None:
+                m1 = session.scalars(select(Deduction).where(Deduction.trip_id == trip.id,
+                                                             Deduction.tag == "MSMED_INTEREST_OMITTED")).all()
+                case = Case(shipper_id=trip.shipper_id, trip_id=trip.id, amount=0, stage="new",
+                            deduction_ids=[d.id for d in m1], next_action_at=None,
+                            history=[{"ts": clock.now().isoformat(), "event": "owner claims s.16 interest"}])
+                session.add(case)
+                session.flush()
+        token = current_trip_id.set(case.trip_id)
+        try:
+            message = run_followup(session, case, k, gw, claim_interest=True)
+        finally:
+            current_trip_id.reset(token)
+        return message.id if message else None
+
+
 def open_overdue_case(bill_id: int) -> None:
     with session_scope() as session:
         bill = session.get(Bill, bill_id)

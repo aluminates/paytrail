@@ -32,3 +32,7 @@ def to_pdf(html: str, out: Path) -> Path | None:
         return None
     HTML(string=html).write_pdf(out)
     return out
+
+
+def interest_statement_html(context: dict[str, Any]) -> str:
+    return _env.get_template("interest_statement.html").render(**context)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 
 from podpay.db.models import Case, CheckResult, ComplianceDoc, Deduction, ReviewItem
@@ -15,11 +15,31 @@ def list_deductions() -> list[dict]:
         out = []
         for d in s.scalars(select(Deduction).order_by(Deduction.id)).all():
             checks = s.scalars(select(CheckResult).where(CheckResult.subject == f"deduction:{d.id}")).all()
-            out.append({"id": d.id, "trip_id": d.trip_id, "line_ref": d.line_ref, "reason": d.reason_text, "amount": d.amount,
+            out.append({"id": d.id, "trip_id": d.trip_id, "bill_id": d.bill_id, "line_ref": d.line_ref, "reason": d.reason_text, "amount": d.amount,
                         "tag": d.tag, "confidence": d.tag_confidence, "allowed": d.allowed, "verdict": d.verdict,
                         "contest_amount": d.contest_amount, "rule_ids": d.rule_ids,
                         "checks": [{"rule_id": c.rule_id, "outcome": c.outcome, "detail": c.detail} for c in checks]})
         return out
+
+
+def _claim(**target) -> dict:
+    from podpay.orchestrator.workflows import claim_interest
+
+    message_id = claim_interest(**target)
+    if message_id is None:
+        raise HTTPException(409, "no s.16 interest is claimable here (see the review queue)")
+    return {"message_id": message_id}
+
+
+@router.post("/cases/{case_id}/claim-interest")
+def claim_interest_for_case(case_id: int) -> dict:
+    """Owner action: draft an s.16 interest notice (any amount; it still waits for approval)."""
+    return _claim(case_id=case_id)
+
+
+@router.post("/bills/{bill_id}/claim-interest")
+def claim_interest_for_bill(bill_id: int) -> dict:
+    return _claim(bill_id=bill_id)
 
 
 @router.get("/cases")

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>MSMED interest statement {{ bill.bill_no }}</title>
+<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:24px auto;color:#1d1d1d}
+ h1{font-size:18px} table{width:100%;border-collapse:collapse;font-size:14px;margin-top:12px}
+ th,td{border-bottom:1px solid #ddd;padding:7px;text-align:left} td.num{text-align:right} .muted{color:#666;font-size:13px}</style></head><body>
+<h1>Statement of interest under section 16, MSMED Act 2006</h1>
+<div class="muted">{{ operator.name }} (Udyam {{ operator.udyam_no }}, {{ operator.udyam_category }}) to {{ shipper.name }}</div>
+<table>
+<tr><td>Bill</td><td class="num">{{ bill.bill_no }} · LR {{ trip.lr_no }}</td></tr>
+<tr><td>Principal</td><td class="num">{{ st.principal|inr }}</td></tr>
+<tr><td>Accepted on (clean proof of delivery)</td><td class="num">{{ st.accepted_on }}</td></tr>
+<tr><td>Due date (s.15)</td><td class="num">{{ st.due }}</td></tr>
+<tr><td>{{ "Paid on" if st.paid else "Interest calculated to" }}</td><td class="num">{{ st.until }}</td></tr>
+<tr><td>Days late</td><td class="num">{{ st.days_late }}</td></tr>
+<tr><td>RBI Bank Rate on the appointed day</td><td class="num">{{ "%.2f"|format(st.bank_rate * 100) }}%</td></tr>
+<tr><td>Interest rate (three times the Bank Rate), compounded monthly</td><td class="num">{{ "%.2f"|format(st.annual_rate * 100) }}% a year</td></tr>
+<tr><td>Full months / remaining days</td><td class="num">{{ st.full_months }} / {{ st.part_days }}</td></tr>
+<tr><th>Interest due</th><th class="num">{{ st.interest|inr }}</th></tr>
+</table>
+<p class="muted">Interest under s.16 runs from the day after the due date and applies notwithstanding any agreement.
+Under s.37(2)(g) of the Income-tax Act 2025, the unpaid amount is not deductible for the buyer until it is paid.
+Prepared {{ prepared }}.</p>
+</body></html>

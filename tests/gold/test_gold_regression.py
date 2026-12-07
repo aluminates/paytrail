@@ -16,6 +16,7 @@ def test_gold_scorecard(env):
     assert s["deductions_correctly_judged"].startswith("18/18")  # T25: Kannada remark translated first
     assert s["follow_up_replies_handled"].startswith("4/4")
     assert s["form168_shortfalls_found"].startswith("1/1") and s["form168_false_flags"] == 0
+    assert s["interest_claims_correct"].startswith("1/1")  # T07: owner-triggered s.16 notice
     assert s["unapproved_sends"] == 0
     assert s["unverifiable_numbers_in_sent_drafts"] == 0
     assert s["inr_wrongly_contested"] == "₹0"
