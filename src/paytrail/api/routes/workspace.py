@@ -263,8 +263,20 @@ def _evidence_item(e: Evidence) -> dict[str, Any]:
     docs = _labels()["documents"]
     kind = "voice" if e.source == "voice_note" else "photo" if e.source == "photo" else e.source
     label = docs.get(role) or ("Voice note" if kind == "voice" else "Driver message" if e.source == "message" else role)
-    return {"id": e.id, "label": label, "role": role, "kind": kind, "ts": e.ts, "text": (e.quoted_text or "")[:300],
+    item = {"id": e.id, "label": label, "role": role, "kind": kind, "ts": e.ts, "text": (e.quoted_text or "")[:300],
             "media_url": media_url(e.media_sha256)}
+    if kind == "voice":
+        item.update(voice_details(e))
+    return item
+
+
+def voice_details(e: Evidence) -> dict[str, Any]:
+    """What the voice note said: transcript in the original script, English, and the intent we read."""
+    data = e.data or {}
+    intent = data.get("intent") or (data.get("role", "").removeprefix("voice_") or None)
+    return {"transcript": data.get("transcript") or "", "english": data.get("english") or e.quoted_text or "",
+            "language": data.get("language"), "intent": None if intent == "other" else intent,
+            "mp3_url": f"/api/media/{e.media_sha256}/mp3" if e.media_sha256 else None}
 
 
 def _message_item(s, m: Message) -> dict[str, Any]:
@@ -408,11 +420,15 @@ def whatsapp() -> list[dict[str, Any]]:
         for sh in s.scalars(select(Shipper)):
             names[sh.contact_phone] = (f"{sh.contact_name} · {sh.name}", "shipper")
         chats: dict[str, list[dict[str, Any]]] = {}
+        voices = {e.media_sha256: e for e in s.scalars(select(Evidence).where(Evidence.source == "voice_note"))}
         for m in s.scalars(select(InboundMessage).order_by(InboundMessage.received_at)):
             if m.sender == "clerk":
                 continue
-            chats.setdefault(m.sender, []).append({"dir": "in", "ts": m.received_at.isoformat(), "kind": m.kind,
-                                                   "text": m.text or "", "media_url": media_url(m.media_sha256)})
+            item = {"dir": "in", "ts": m.received_at.isoformat(), "kind": m.kind, "text": m.text or "",
+                    "media_url": media_url(m.media_sha256)}
+            if m.media_sha256 in voices:
+                item.update(kind="audio", **voice_details(voices[m.media_sha256]))
+            chats.setdefault(m.sender, []).append(item)
     log = settings.runs_dir / "whatsapp_outbox.jsonl"
     if log.exists():
         for line in log.read_text(encoding="utf-8").splitlines():
@@ -434,10 +450,11 @@ def whatsapp() -> list[dict[str, Any]]:
 # submit a document for a trip (same webhook path as a WhatsApp photo from the trip's driver)
 # ---------------------------------------------------------------------------------------------
 
-SUBMIT_TYPES = {"pod": "POD", "lr": "LR", "invoice": "Invoice", "eway_bill": "E-way bill"}
+SUBMIT_TYPES = {"pod": "POD", "lr": "LR", "invoice": "Invoice", "eway_bill": "E-way bill", "remittance": "Payment advice"}
 SAMPLE_HINTS = {"pod_1_no_stamp": "POD without a stamp", "pod_2_retake": "Stamped POD (retake)", "pod_1_faint_stamp":
-                "POD with a faint stamp", "pod": "POD", "lr": "LR (bilty)", "ewb": "E-way bill", "invoice": "Invoice"}
-SAMPLE_TYPE = {"pod": "pod", "lr": "lr", "ewb": "eway_bill", "invoice": "invoice"}
+                "POD with a faint stamp", "pod": "POD", "lr": "LR (bilty)", "ewb": "E-way bill", "invoice": "Invoice",
+                "remittance": "Payment advice"}
+SAMPLE_TYPE = {"pod": "pod", "lr": "lr", "ewb": "eway_bill", "invoice": "invoice", "remittance": "remittance"}
 
 
 def _gold_folder(trip: Trip):
@@ -485,6 +502,8 @@ async def submit(trip_id: int, doc_type: str = Form(...), sample: str | None = F
             raise HTTPException(404)
         driver = s.get(Driver, trip.driver_id) if trip.driver_id else None
         sender = driver.phone if driver else get_settings().owner_phone
+        if doc_type == "remittance":  # a payment advice comes from the shipper's accounts team
+            sender = s.get(Shipper, trip.shipper_id).contact_phone
         lr_no, folder = trip.lr_no, _gold_folder(trip)
     if sample:
         path = (folder / sample) if folder else None
@@ -498,8 +517,10 @@ async def submit(trip_id: int, doc_type: str = Form(...), sample: str | None = F
     now = clock.now()
     payload = {"id": f"wamid.dashboard.{trip_id}.{now.timestamp()}", "from": sender, "type": "image", "ts": now.isoformat(),
                "media_b64": base64.b64encode(data).decode(), "mime": mime, "filename": name,
-               "text": f"{SUBMIT_TYPES[doc_type]} LR {lr_no}"}
-    accepted = ingest(parse_mock_payload(payload))
+               "text": "Payment advice" if doc_type == "remittance" else f"{SUBMIT_TYPES[doc_type]} LR {lr_no}"}
+    from starlette.concurrency import run_in_threadpool
+
+    accepted = await run_in_threadpool(ingest, parse_mock_payload(payload))  # live reading takes seconds
     with session_scope() as s:
         doc = s.scalars(select(Document).where(Document.media_sha256 == sha256(data)).order_by(Document.id.desc())).first()
         read_as = doc.doc_type if doc else None

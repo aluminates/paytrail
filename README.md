@@ -18,7 +18,7 @@ driver or shipper has to reply, and sends **nothing without the owner's approval
 Status: **demo v1**. In mock mode the 38-trip gold set scores 25/25 deductions and 35/35 bills correct with
 0 unapproved sends; the one miss is the documented honest miss (T38, a faint stamp). The live path (SIE +
 an OpenAI model on Azure) has run end to end on single trips. `make verify` proves the eight judge checks
-(see [VERIFY.md](VERIFY.md)).
+(see [VERIFY.md](VERIFY.md)). Recording the demo live: [DEMO.md](DEMO.md) (`make demo-stage`, `make demo-drive`).
 
 ---
 

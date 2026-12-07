@@ -30,8 +30,9 @@ postgres = ["psycopg[binary]>=3.2"]
 s3 = ["boto3>=1.34"]
 pdf = ["weasyprint>=62"]
 scheduler = ["apscheduler>=3.10"]
-azure = ["azure-identity>=1.17"]  # Entra ID auth for Claude on Azure AI Foundry
-dev = ["pytest>=8.0", "ruff>=0.5"]
+azure = ["azure-identity>=1.17"]
+audio = ["imageio-ffmpeg>=0.5"]  # MP3 copies of OGG voice notes for browsers that cannot play Opus  # Entra ID auth for Claude on Azure AI Foundry
+dev = ["pytest>=8.0", "ruff>=0.5", "imageio-ffmpeg>=0.5"]
 
 [build-system]
 requires = ["hatchling"]

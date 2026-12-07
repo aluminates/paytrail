@@ -13,7 +13,7 @@ router = APIRouter(tags=["webhook"])
 
 
 @router.post("/webhook/mock")
-async def mock_webhook(payload: dict) -> dict:
+def mock_webhook(payload: dict) -> dict:  # sync: processing (live SIE can take seconds) runs off the event loop
     """Mock WhatsApp: {"id","from","type","text","media_b64","mime","filename","button","ts"} or {"messages":[...]}"""
     return {"accepted": ingest(parse_mock_payload(payload))}
 

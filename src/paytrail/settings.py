@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     # behaviour
     inline_jobs: bool = True  # run jobs synchronously (demo/tests); False -> worker process
     whatsapp_provider: str = "mock"  # mock | cloud
+    demo_controls: bool = False  # /api/demo/* (mode switch, pre-warm) for a recorded demo; never in production
     whatsapp_token: str | None = None
     whatsapp_phone_number_id: str | None = None
     whatsapp_app_secret: str | None = None

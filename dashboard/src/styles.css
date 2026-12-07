@@ -96,3 +96,7 @@ details .item { padding: 6px 0; border-bottom: 1px solid #f0f0f0; cursor: defaul
 }
 @media (max-width: 520px) { main { padding: 10px; } .big { font-size: 20px; } }
 .wa-img { width: 140px; border-radius: 6px; display: block; }
+.voice { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; margin: 4px 0; }
+.voice audio { height: 32px; max-width: 240px; }
+.voice-text { font-size: 13px; min-width: 180px; }
+.wa .voice { flex-direction: column; } .wa .voice audio { max-width: 200px; }

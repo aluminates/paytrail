@@ -141,14 +141,14 @@ function SubmitDoc({ tripId, trips, onDone }) {
         {!tripId && <select value={trip} onChange={(e) => setTrip(e.target.value)}>
           <option value="">Pick a trip…</option>{trips?.map((t) => <option key={t.id} value={t.id}>LR {t.lr_no} · {t.route}</option>)}</select>}
         <select value={type} onChange={(e) => setType(e.target.value)}>
-          <option value="pod">POD</option><option value="lr">LR</option><option value="invoice">Invoice</option><option value="eway_bill">E-way bill</option></select>
+          <option value="pod">POD</option><option value="lr">LR</option><option value="invoice">Invoice</option><option value="eway_bill">E-way bill</option><option value="remittance">Payment advice</option></select>
         <label className="file">Upload a photo<input type="file" accept="image/*" disabled={!trip || busy} onChange={(e) => e.target.files[0] && upload(e.target.files[0])} /></label>
         <button onClick={() => setOpen(false)}>Close</button>
       </div>
       {trip && samples?.length > 0 && (
         <div className="row"><span className="meta">Use a sample:</span>
           {samples.map((smp) => <button key={smp.name} disabled={busy} onClick={() => useSample(smp)}>{smp.label}</button>)}</div>)}
-      <div className="meta">Sent as a WhatsApp photo from this trip's driver.</div>
+      <div className="meta">Sent as a WhatsApp photo from this trip's driver (a payment advice, from the shipper).</div>
       {busy && <div className="meta">Reading…</div>}
       {result && <div className={result.demo_mode && !result.read_as || result.read_as === "unknown" ? "note-demo" : "note-ok"}>{result.note}</div>}
     </div>
@@ -189,9 +189,26 @@ function Trips() {
 
 const ICON = { done: "✓", waiting: "…", problem: "!" };
 
+// A voice note: an MP3 copy first (OGG Opus doesn't play in every browser), the original as backup, then what it said.
+function Voice({ v, label }) {
+  return (
+    <div className="voice">
+      <audio controls preload="none">
+        {v.mp3_url && <source src={v.mp3_url} />}
+        <source src={v.media_url} />
+      </audio>
+      <div className="voice-text">
+        {label && <b>{label} </b>}{v.intent && <span className="chip" title="intent read from the note">{v.intent.replace("_", " ")}</span>}
+        {v.transcript && <div lang={v.language}>{v.transcript}</div>}
+        {v.english && v.english !== v.transcript && <div className="gloss">English: {v.english}</div>}
+      </div>
+    </div>
+  );
+}
+
 function Evidence({ e }) {
   if (!e) return null;
-  if (e.kind === "voice" && e.media_url) return <span className="ev"><audio controls preload="none" src={e.media_url} /> {e.label}</span>;
+  if (e.kind === "voice" && e.media_url) return <Voice v={e} label={e.label} />;
   if (e.media_url && e.kind === "photo") {
     return <a className="ev" href={e.media_url} target="_blank"><img src={e.media_url} alt={e.label} loading="lazy" /> {e.label}</a>;
   }
@@ -490,8 +507,8 @@ function Phone({ chats, chat, onPick }) {
           <div key={i} className={`wa ${x.dir === "out" ? "out" : "in"}`}>
             {x.kind === "image" && x.media_url ? <a href={x.media_url} target="_blank"><img className="wa-img" src={x.media_url} alt="photo" loading="lazy" /></a> : null}
             {x.kind === "document" ? <a href={x.media_url} target="_blank">📎 document</a> : null}
-            {x.kind === "voice" || x.kind === "audio" ? <audio controls preload="none" src={x.media_url} /> : null}
-            {x.text && <div className="wa-text">{x.text}</div>}
+            {x.kind === "audio" && x.media_url ? <Voice v={x} /> : null}
+            {x.text && x.kind !== "audio" && <div className="wa-text">{x.text}</div>}
             {x.attachments?.length > 0 && <div className="meta">📎 {x.attachments.length} attachment(s)</div>}
             {x.buttons && <div className="wa-buttons">{x.buttons.map((b) => <span key={b[0]}>{b[1]}</span>)}</div>}
             <div className="wa-ts">{when(x.ts)}</div>

@@ -164,7 +164,8 @@ def _voice(session, msg: InboundMessage, data: bytes, media: Media, k, gw) -> No
     result = read_audio(gw, data, fmt, driver.language if driver else None)
     ev = Evidence(trip_id=msg.trip_id, source="voice_note", media_sha256=msg.media_sha256, ts=msg.received_at,
                   quoted_text=result.transcript_en or result.text,
-                  data={"role": f"voice_{result.intent or 'other'}", "transcript": result.text, "language": result.language})
+                  data={"role": f"voice_{result.intent or 'other'}", "transcript": result.text, "language": result.language,
+                        "english": result.transcript_en, "intent": result.intent})
     session.add(ev)
     session.flush()
     if not msg.trip_id:

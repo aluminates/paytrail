@@ -40,8 +40,11 @@ def tag_line(gateway: SIEGateway, reason_text: str) -> tuple[str | None, str | N
         return next(iter(members)), family, p_family
     keywords = {tag: [w for words in (spec.get("signals") or {}).values() for w in (words or [])] for tag, spec in members.items()}
     try:
+        # short criteria (knowledge/labels.yaml): live Decide allows ~256 tokens of questions and labels, and the
+        # playbook descriptions of a big family (charges: 9 tags) exceed it, which failed every charges line
+        labels = k.labels.get("tags", {})
         tag, p_tag, _ = classify(gateway, reason_text, f"Which {family} deduction is this?",
-                                 {tag: spec["description"] for tag, spec in members.items()}, keywords)
+                                 {tag: labels.get(tag, spec["description"]) for tag, spec in members.items()}, keywords)
     except SIECallFailed:
         return None, family, p_family
     return tag, family, min(p_family, p_tag) if tag else p_family

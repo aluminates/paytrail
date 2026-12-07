@@ -37,6 +37,20 @@ from paytrail.read.sie_client import get_gateway
 from paytrail.settings import ROOT
 
 GOLD = ROOT / "data" / "gold"
+
+# `--stage`: trips stopped just BEFORE their live demo moment (sim.demo_driver plays the rest live)
+DEMO_STAGE = {
+    "T11": lambda e: e["type"] == "image" and e.get("file", "").startswith("pod"),   # the first (unstamped) POD
+    "T16": lambda e: e["type"] == "audio",                                           # the driver's "reached" note
+    "T35": lambda e: e.get("file") == "remittance.jpg",                              # the payment advice
+}
+
+
+def staged_rest(gold: Path, code: str) -> list[dict]:
+    """The events of a staged trip from its demo moment on (what the demo driver sends)."""
+    events = [e for _, e, _ in load_events(gold, [code])]
+    first = next(i for i, e in enumerate(events) if DEMO_STAGE[code](e))
+    return events[first:]
 REVIEW_MINUTES = 30
 
 
@@ -142,7 +156,7 @@ def owner_approves(until: datetime | None = None, review_minutes: int = REVIEW_M
 
 
 def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GOLD, verbose: bool = False,
-           review_minutes: int = REVIEW_MINUTES, hold: list[str] | None = None) -> dict:
+           review_minutes: int = REVIEW_MINUTES, hold: list[str] | None = None, stage: bool = False) -> dict:
     """hold: demo trips (e.g. T11 T16 T20 T35, or T20:bill). Each replays until its demo draft waits for
     approval; that draft stays waiting and the trip's later events are not replayed."""
     events = load_events(gold, trips)
@@ -164,6 +178,8 @@ def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GO
                 stopped.add(s.get(Trip, s.get(Message, m_id).trip_id).code)
 
     for trip, event, folder in events:
+        if stage and trip in DEMO_STAGE and DEMO_STAGE[trip](event):
+            stopped.add(trip)  # the demo driver plays this trip from here, live
         if trip in stopped:
             continue
         at = datetime.fromisoformat(event["at"])
@@ -192,13 +208,15 @@ def main() -> None:
     parser.add_argument("--trips", nargs="*")
     parser.add_argument("--no-approve", action="store_true")
     parser.add_argument("--no-reset", action="store_true")
+    parser.add_argument("--stage", action="store_true", help="stop T11, T16, T35 before their demo moments (sim.demo_driver)")
     parser.add_argument("--hold", nargs="*", default=[], help="demo trips whose demo draft stays waiting (T11 T16 T20:bill)")
     parser.add_argument("--review-minutes", type=int, default=REVIEW_MINUTES, help="how long a draft waits for the owner")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     if not args.no_reset:
         print(load_seed(ROOT / "data" / "seed" / "seed.json"))
-    print(replay(args.trips, approve=not args.no_approve, verbose=args.verbose, review_minutes=args.review_minutes, hold=args.hold))
+    print(replay(args.trips, approve=not args.no_approve, verbose=args.verbose, review_minutes=args.review_minutes, hold=args.hold,
+                 stage=args.stage))
 
 
 if __name__ == "__main__":

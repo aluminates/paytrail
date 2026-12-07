@@ -12,7 +12,7 @@ RUN pip install uv
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN uv pip install --system -e ".[postgres,s3]"
+RUN uv pip install --system -e ".[postgres,s3,audio]"
 COPY knowledge ./knowledge
 COPY data ./data
 COPY sim ./sim

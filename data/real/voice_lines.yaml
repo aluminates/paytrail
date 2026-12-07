@@ -1,0 +1,25 @@
+# The scripted lines of the demo voice notes in data/real/voice/ (the recordings themselves are not in git).
+# `python scripts/voice_truth.py` writes data/real/voice/truth_index.json (sha256 -> transcript, English,
+# language) for every recording whose name matches, e.g. reached_hi.mp3 and reached_wa_hi.ogg -> reached_hi,
+# so the demo shows the transcript without SIE keys. With SIE_MODE=live, Whisper reads the audio for real.
+# Transcripts are what live Whisper large-v3-turbo returned for the MP3s (7 Dec); the English is a correct translation.
+reached_hi:
+  language: hi
+  transcript: "मैं गोदाम पहुँच गया हूँ, मैं गेट पर हूँ,"
+  transcript_en: "I have reached the warehouse, I'm at the gate."
+reached_kn:
+  language: kn
+  transcript: "ನಾನು ಗೋದಾಮಿಗೆ ತಲುಪಿದ್ದೆನೆ, ನಾನು ಗೇಟ್ಬಳಿದ್ದೆನೆ."
+  transcript_en: "I've reached the warehouse, I'm at the gate."
+released_hi:   # record this one for T16 (Imran speaks Hindi): live, it brackets the release with the POD time
+  language: hi
+  transcript: "माल उतार दिया, मैं निकल रहा हूँ."
+  transcript_en: "I've unloaded the goods, I'm leaving."
+released_kn:
+  language: kn
+  transcript: "ಪಾರ್ಸೆಲ್ ಇಳಿಸಿದ್ದೆನೆ, ನಾನು ಹೊರಡುತ್ದೆನೆ."
+  transcript_en: "I've unloaded the parcel, I'm leaving."
+problem_hi:
+  language: hi
+  transcript: "चार बैग कम हैं, वो स्टैंप नहीं कर रहे हैं."
+  transcript_en: "Four bags are short, they're not stamping."

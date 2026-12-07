@@ -252,6 +252,7 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 ```bash
 make demo                                   # no keys: mock everything, replay with T11 T16 T20 T35 held, http://localhost:8000
 make verify                                 # the eight judge checks (tests/test_judge_checklist.py, VERIFY.md)
+make demo-stage && make demo-drive          # the recorded demo: T11 T16 T35 played live step by step (DEMO.md)
 cp .env.example .env && make install && make data && make test && make scorecard
 make dashboard-build && make api            # http://localhost:8000
 make check-tls                              # HTTPS intercepted? issuer seen + the TLS_TRUST fix

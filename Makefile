@@ -1,7 +1,7 @@
 # Paytrail. Windows: run the commands after each target by hand, with .venv\Scripts\python.
 PY ?= .venv/bin/python
 
-.PHONY: demo verify install data seed test validate sim scorecard scorecard-fcm live-one live-one-azure api worker dashboard dashboard-build smoke-sie smoke-llm check-tls live-read live-trips live-all up down reset
+.PHONY: demo demo-stage demo-drive verify install data seed test validate sim scorecard scorecard-fcm live-one live-one-azure api worker dashboard dashboard-build smoke-sie smoke-llm check-tls live-read live-trips live-all up down reset
 
 DEMO_ENV = SIE_MODE=mock LLM_MODE=mock WHATSAPP_PROVIDER=mock INLINE_JOBS=true DATABASE_URL=sqlite:///./paytrail.db MEDIA_BACKEND=local
 
@@ -19,6 +19,19 @@ demo: $(PY) data dashboard-build ## no keys: mock SIE + LLM, replay every trip, 
 	@echo "  5. Approvals: T35's one reply (contest / accept per line); Recovery: every deduction in plain words."
 	@echo ""
 	$(DEMO_ENV) $(PY) -m uvicorn paytrail.api.main:app --port 8000
+
+STAGE_ENV = WHATSAPP_PROVIDER=mock INLINE_JOBS=true DATABASE_URL=sqlite:///./paytrail.db MEDIA_BACKEND=local DEMO_CONTROLS=true
+
+demo-stage: $(PY) data dashboard-build ## recorded demo: replay on mock with T11 T16 T35 stopped before their moments; serve with .env modes
+	$(PY) scripts/voice_truth.py
+	$(STAGE_ENV) SIE_MODE=mock LLM_MODE=mock $(PY) -m sim.timelapse --stage
+	@echo ""
+	@echo "  Paytrail staged: http://localhost:8000   then, in a second terminal: make demo-drive   (see DEMO.md)"
+	@echo ""
+	$(STAGE_ENV) $(PY) -m uvicorn paytrail.api.main:app --port 8000
+
+demo-drive:         ## play the staged demo live, step by step (ARGS="--auto" for a dry run, "--fallback-mock" when recording)
+	$(PY) -m sim.demo_driver $(ARGS)
 
 verify:             ## the judge checklist (mock mode): one test per check, then a PASS/FAIL table
 	@status=0; SIE_MODE=mock LLM_MODE=mock $(PY) -m pytest -q tests/test_judge_checklist.py || status=$$?; \
