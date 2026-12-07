@@ -38,6 +38,11 @@ shippers are an FMCG distributor, a cement dealer and a fertiliser company, on 3
 | Postgres + object store + job queue + outbox from day 1 | The demo is the product, not a prototype. SQLite works for laptops and tests |
 | Mock modes for SIE and Claude | Tests and the scorecard run offline; mock measures logic, live measures reading |
 | SIE does all OCR/speech/detection | A hackathon requirement. If a model is weak (e.g. Kannada handwriting), show it as an honest miss |
+| A payment closes the overdue case (A) | `relationship/cases.close_on_payment`: case → `paid` (or `superseded_by_dispute` when deductions need a reply); waiting reminders become `superseded` and can never be approved; the owner gets one note. The owner can close a case as paid/waived (`POST /api/cases/{id}/close`) |
+| IGST place of supply by s.12(8) (B) | Registered recipient → its GSTIN state; unregistered → the loading state (`Trip.from_state`); unknown → the bill is held. Rule `gst.place_of_supply.transport` (secondary, CA to confirm) |
+| PDFs are read text-first (C) | A text layer is parsed with no OCR (`pdf_text`); a scan is rendered page by page and OCRed by SIE (`pdf_ocr`, ≤ `PDF_MAX_PAGES`); an unopenable PDF goes to review. `Document.read_method` records which |
+| Late evidence refreshes an unsent bill, never a sent one (D) | Same detention → the sheet is re-rendered and the draft's attachments swapped in place (old ids kept in `superseded_attachments`, a `history` note, an owner note if he already had it). Changed detention → a new bill version (`<no>-v2`, old bill `superseded`), drafted again through the checks; the owner is told old → new. After sending, evidence is only kept for a later dispute |
+| Live agents run on an OpenAI model on Azure | The owner's live setup is `LLM_PROVIDER=azure_openai` (gpt-6-luna). Claude via Anthropic/Foundry stays supported |
 
 ## 4. Tax and legal facts the system depends on
 
@@ -160,7 +165,7 @@ data/generate/      catalog.py (Ramesh's world + 38 trips), documents.py (render
 sim/timelapse.py    replays all trips on one clock through the webhook; owner persona approves
 eval/scorecard.py   scores every stage against data/gold/*/expected.yaml → runs/<ts>/scorecard.{md,json}
 scripts/            smoke_sie.py, smoke_llm.py, seed_db.py, reset.py
-tests/              unit, integration, gold regression for both gold sets (89 tests)
+tests/              unit, integration, gold regression for both gold sets (115 tests)
 ```
 
 The design doc with architecture and loop diagrams: https://claude.ai/artifact/X92vmiJyz7qAXEUCVshEFL
@@ -180,17 +185,20 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 
 ## 8. Current status (demo v1, 7 Dec)
 
-- Branch `demo-v1`: one commit per task on top of the 6 Dec draft and Ria's SIE-002 fix. **89 tests pass.**
+- Branch `demo-v1`: one commit per task on top of the 6 Dec draft and Ria's SIE-002 fix (demo-v1 scope tasks 1–8, the azure_openai provider, open-questions tasks A–E). **115 tests pass.**
 - **Mock scorecard, Ramesh (38 gold trips + a Form 168 upload):**
   - Deductions judged correctly: 25/25, with all 12 tags at 100% in the per-tag table.
   - Bills correct: 35/35. Bill packets tailored: 3/3.
   - POD faults caught at delivery: 3/3. Needless retake requests: 1 (the honest miss).
   - Review routing: 7/7. Follow-ups: 4/4. Multi-line reply scoped: 1/1.
   - MSMED interest found: 1/1. Owner interest claim within ₹1: 1/1.
-  - Form 168 shortfalls: 1/1, with 0 false flags.
+  - Form 168 shortfalls: 1/1, with 0 false flags. Form 168 PDF variants read: 3/3 (text layer, scan, garbled → review).
+  - Overdue cases closed by payment: 1 (T07); stale reminders after payment: 0.
+  - Timestamp sheets with late evidence: 1/1 (T37's gate pass arrives after the bill is drafted).
   - Money: ₹27,170 recovered (₹12,000 detention + ₹15,170 contested); ₹0 wrongly contested.
   - Safety: 0 unapproved sends; 0 unverifiable numbers; 0 blocked drafts.
-- **Mock scorecard, forward charge (`data/gold_fcm`, Basava Logistics, 5 trips):** 5/5 bills (CGST+SGST, IGST), 7/7 deductions, ₹9,180 contested, 0 misses.
+- **Mock scorecard, forward charge (`data/gold_fcm`, Basava Logistics, 6 trips):** 6/6 bills (CGST+SGST, IGST incl. F06's unregistered Goa recipient), 7/7 deductions, ₹9,180 contested, 0 misses.
+- **Simulator:** the owner persona approves a draft once it has waited 30 minutes (`--review-minutes`); drafts still waiting at the end are approved then.
 - **Honest miss (designed):** T38. A real but faint, smudged stamp scores 0.22 against the 0.30 threshold, so the driver gets a needless retake request. The owner sees the photo; the retake passes and the bill is correct.
 - **T25 is now correct:** the Kannada remark is translated by MADLAD (`remark_en`) before it is classified (G-P3). In live mode it depends on MADLAD quality; the scorecard notes this.
 - **Gold faults:** see §14.5.
@@ -200,7 +208,7 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
     - Dharwad Cement Traders (hi, 30 days, per tonne, no detention terms, late declaration).
     - Krishna Agro Fertilisers Ltd (en, 60 days → capped at 45, detention on a scale).
     - Each has a TAN for Form 168.
-  - "Basava Logistics" (firm, GST-registered, FCM18, Annexure V filed Feb 2026 for 2026-27, 9 trucks). Shippers: Tumakuru Steel (Karnataka) and Kolhapur Sugar (Maharashtra).
+  - "Basava Logistics" (firm, GST-registered, FCM18, Annexure V filed Feb 2026 for 2026-27, 9 trucks). Shippers: Tumakuru Steel (Karnataka), Kolhapur Sugar (Maharashtra) and an unregistered individual in Goa (F06).
   - All of it is invented; the GSTINs carry valid checksums.
 
 ## 9. Not yet verified / open items
@@ -214,13 +222,14 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
   - G-P4: WhatsApp template messages outside the 24-hour window (out of scope).
   - G-P5: Alembic migrations and row-level security on child tables (out of scope).
   - G-P6: **closed** (Form 168 upload → reconciliation → TDS_NOT_IN_168 follow-up).
-- G-B19 (new): place of supply and the CGST+SGST / IGST split were entered from memory (`gst.gta.place_of_supply`, status background).
-- Live Claude through Azure AI Foundry is wired (`LLM_PROVIDER=foundry`) but has not been called with real credentials yet.
-- An OpenAI model on Azure (`LLM_PROVIDER=azure_openai`, gpt-6-luna) is wired and tested with a fake client only.
-  The prompts were written for Claude; expect prompt tuning on the first live run.
+- G-B19: place of supply is now rule `gst.place_of_supply.transport` (IGST Act s.12(8), secondary); the CBIC sources could not be fetched (`accessed: null`), so a CA must confirm.
+- **The live LLM is an OpenAI model on Azure** (`LLM_PROVIDER=azure_openai`, gpt-6-luna): `make smoke-llm ARGS=--check` passes
+  offline, but it has been tested with a fake client only. The prompts were written for Claude; expect prompt tuning on the first live run.
+- Claude through Azure AI Foundry (`LLM_PROVIDER=foundry`) is wired and checked offline (`--check`, 401/403/404 hints) but not called.
 - Live SIE from this laptop failed with `CERTIFICATE_VERIFY_FAILED: self-signed certificate in certificate chain`
   (HTTPS interception by a proxy/antivirus); fix the trust store before `make smoke-sie`.
-- Known behaviour to decide on: an overdue-bill case keeps its follow-up timer after the payment arrives (T07 gets a polite nudge and a statement before it is paid; nothing closes the case when it is paid).
+- A bill version (`<no>-v2`) keeps its number with a suffix so the series has no gap; a CA should confirm this suits GST invoice numbering.
+- Weighbridge slips are stored as evidence but no weighbridge timestamps are extracted into trip events yet.
 - Legal gaps: the Gazette wording of the ITA 2025 sections; no prescribed declaration form; GST on detention unresolved; s.16 interest rate basis (appointed day vs running); the MSMED amendment commencement date.
 
 ## 10. How to run
@@ -229,7 +238,8 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 cp .env.example .env && make install && make data && make test && make scorecard
 make dashboard-build && make api            # http://localhost:8000
 make smoke-sie                              # needs SIE_API_KEY (or SIE_BASE_URL); cold starts can take minutes
-make smoke-llm                              # needs ANTHROPIC_API_KEY, or the Foundry settings below
+make smoke-llm                              # one tool call with LLM_PROVIDER from .env (ARGS=--check: offline)
+make live-one                               # T20 with the LLM live (provider from .env), SIE mocked
 make scorecard-fcm                          # the forward-charge operator (data/gold_fcm)
 make live-read                              # SIE live, Claude mocked, trips T11 T16 T20 T26
 make live-trips                             # both live, trips T11 T16 T20 T24
@@ -245,7 +255,7 @@ ANTHROPIC_FOUNDRY_RESOURCE=<resource>     # or ANTHROPIC_FOUNDRY_BASE_URL=https:
 ANTHROPIC_FOUNDRY_API_KEY=<key>           # empty -> Entra ID via DefaultAzureCredential (pip install -e ".[azure]")
 CLAUDE_DEPLOYMENT=<deployment name>       # overrides knowledge/agents.yaml model
 ```
-`make smoke-llm` prints the provider, resource and deployment, then makes one tool call.
+`make smoke-llm ARGS=--check` checks the base URL / resource format, key or Entra ID and `CLAUDE_DEPLOYMENT` offline; `make smoke-llm` makes one tool call. 401 = wrong key, 403 = wrong resource / no access, 404 = deployment not found; request ids are printed.
 
 **An OpenAI model on Azure** (`agents/llm.py` `AzureOpenAILLM`, Chat Completions function calling,
 translated to and from our Anthropic-shaped messages so `runtime.py` is unchanged apart from `make_llm()`):
@@ -256,7 +266,7 @@ AZURE_OPENAI_BASE_URL=https://<resource>.openai.azure.com/openai/v1/   # or .ser
 AZURE_OPENAI_API_KEY=<key>                                             # empty -> Entra ID (scope https://ai.azure.com/.default)
 AZURE_OPENAI_DEPLOYMENT=gpt-6-luna                                     # sent as `model`
 ```
-`make smoke-llm ARGS=--check` validates offline; `make live-one-azure` runs T20 (SIE mocked).
+`make smoke-llm ARGS=--check` validates offline; `make live-one` (provider from .env) or `make live-one-azure` runs T20 (SIE mocked).
 Provider behaviour: a malformed tool call gets an error tool result and is retried (at most 3 repairs per
 run, each counted toward `max_steps`, logged in `agent_run.log` and counted in `malformed_tool_calls`);
 `max_completion_tokens` comes from `knowledge/agents.yaml` `providers.azure_openai` (16000, cap 32000) and a
@@ -276,12 +286,13 @@ without it and the drop is logged.
 - Any change that touches verdicts or amounts: rerun `make scorecard` and `make scorecard-fcm`; the gold regression tests pin the totals in §8.
 - Gold answer keys are plain arithmetic in `data/generate/` (constants may be read from `knowledge/`), never computed by calling the verifier.
 - Clerk and owner actions in the gold sets are simulator events: `gstr1_reported`, `owner_claims_interest`, and uploads in `gold/uploads/<name>` (e.g. `F168`).
+- An unsent draft or bill is never edited silently: supersede it (append-only) and tell the owner.
 
 ## 12. Suggested next steps (in order)
 
 1. Read the Track 1 brief and judging criteria; adjust scope if needed.
 2. `make smoke-sie` with real bilty/POD photos and Kannada/Hindi voice notes; fix response parsing; record results in `MODELS.md`.
-3. `make smoke-llm`, then `make live-trips`; read the blocked drafts and agent logs; tune prompts in `src/podpay/agents/prompts/`.
+3. `make smoke-llm`, `make live-one`, then `make live-trips` (azure_openai / gpt-6-luna); read the blocked drafts and agent logs; tune prompts in `src/podpay/agents/prompts/`.
 4. Run `make live-read` and check T25 (G-P3 is closed in mock: MADLAD must read the Kannada remark) and T38 (the faint-stamp honest miss) against the live detector.
 5. Demo polish: the 5-minute script (the mess → POD retake in Kannada → bill with detention → short remittance contested with a Hindi/English reply → scorecard + one-line model swap).
 6. Business validation, after the hackathon (see §13).
@@ -383,9 +394,10 @@ Verdicts: contest | accept | partial (contest the excess) | review | follow_up.
 | T34 | "NEFT charges" ₹50 | PAYMENT_CHARGES accept |
 | T35 | cement: 2% TDS + hamali ₹900 + NEFT ₹25 | partial / contest / accept; ONE reply naming D1 and D2 only |
 | T36 | FMCG, billed after T20's remittance | bill carries the s.393(4) declaration ("attached because …") |
-| T37 | fertiliser with detention, billed after T17's remittance | bill carries the detention timestamp sheet |
+| T37 | fertiliser with detention, billed after T17's remittance; the gate pass arrives 15 min after the bill draft | bill carries the timestamp sheet, re-rendered in place to list voice note, POD time and gate pass; detention unchanged |
 | T38 | faint, smudged stamp (detector 0.22 < 0.30) | **honest miss**: needless retake request; the retake passes, bill correct |
 | F168 (upload) | the clerk uploads Form 168 on 3 Feb 2027 (after the Q3 Form 140 due date); T06's ₹225 TDS is missing | one TDS_NOT_IN_168 follow_up ₹225 on T06, draft asks for Form 140 correction + Form 131; no flag for the matching payers |
+| F168 PDF variants | the same Form 168 as a text-layer PDF, a scanned PDF and a garbled PDF | text and scan reconcile exactly like the CSV (`pdf_text` / `pdf_ocr`); garbled → review |
 
 **Forward-charge set `data/gold_fcm` (Basava Logistics, FCM18):**
 | Trip | Scenario | Expected |
@@ -395,6 +407,7 @@ Verdicts: contest | accept | partial (contest the excess) | review | follow_up.
 | F03 | TDS at 2% of the GST-inclusive total | TDS_ON_GST partial ₹180 (2% of the GST) |
 | F04 | GST withheld "pending GSTR-1", invoice not yet reported | GST_WITHHELD_PENDING_FILING follow_up ₹7,200 |
 | F05 | same, after the clerk ticks "reported in GSTR-1" | GST_WITHHELD_PENDING_FILING contest ₹9,000 |
+| F06 | unregistered individual in Goa, loaded in Goa (Panaji-Hubballi) | IGST ₹5,400 (s.12(8): place of supply = loading state); no deductions |
 
 Driver phones +919845000101–104 (kn, kn, hi, hi). Shipper contacts +919900000201–203. Owner +910000000001.
 Basava: drivers +919845000201–202, shippers +919900000301–302, owner +910000000002.
@@ -420,7 +433,7 @@ Basava: drivers +919845000201–202, shippers +919900000301–302, owner +910000
 ### 14.8 Ready-made prompts for Claude Code
 - "Read CLAUDE.md and knowledge/gaps.md, run `make test` and `make scorecard`, and tell me the state."
 - "Run `make smoke-sie`, fix any reply-parsing errors in src/podpay/read/sie_client.py, and keep the mock tests green."
-- "Run `LLM_PROVIDER=foundry make smoke-llm`, then `make live-trips`; summarise blocked drafts and agent tool logs."
+- "Run `make smoke-llm` (azure_openai), then `make live-one` and `make live-trips`; summarise blocked drafts and agent tool logs."
 - "Add a second remittance layout parser (Tally/Excel export) to deductions/remittance.py, with tests."
 - "Run `make live-trips` and summarise blocked drafts and agent tool logs; propose prompt changes."
 

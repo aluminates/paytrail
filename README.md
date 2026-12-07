@@ -101,6 +101,10 @@ make live-one-azure           # trip T20 end to end with the OpenAI model (SIE m
 A 404 means the base URL doesn't end in `/openai/v1/` or the deployment name is wrong; a 401 means
 the key or Entra ID login is wrong.
 
+**First Azure OpenAI run (gpt-6-luna, the default live setup):** set `LLM_PROVIDER=azure_openai` and the
+`AZURE_OPENAI_*` lines, then `make smoke-llm ARGS=--check` → `make smoke-llm` → `make live-one` (T20, SIE mocked)
+→ `make live-trips`.
+
 **First Foundry run (Claude):**
 1. In `.env`: `LLM_PROVIDER=foundry`, `ANTHROPIC_FOUNDRY_RESOURCE` (name only) or `ANTHROPIC_FOUNDRY_BASE_URL=https://<resource>.services.ai.azure.com/anthropic`, the key (or `az login`), and `CLAUDE_DEPLOYMENT=<your deployment name>`.
 2. `make smoke-llm ARGS=--check`: no network; prints exactly what is missing.
@@ -225,10 +229,11 @@ production. This system gives no tax or legal advice: the owner decides.
 
 ## Draft: known gaps and TODO
 
-- Live SIE and Claude are untested against real keys (call shapes match the SDK and the cookbook); Claude on Azure AI Foundry is wired but not yet called.
+- Live SIE and the live LLM are untested against real keys (call shapes match the SDKs and the cookbook). The live setup is an OpenAI model on Azure (`LLM_PROVIDER=azure_openai`, gpt-6-luna); Claude on Azure AI Foundry is also wired. Both pass `make smoke-llm ARGS=--check` offline.
 - The remittance parser knows one SAP-like layout. Real payers vary, so unknown layouts go to the clerk.
 - Kannada handwriting OCR is unverified: no SIE OCR model lists Kannada. Kannada POD remarks are translated by MADLAD before they are classified; live quality is unmeasured.
 - The honest miss (T38): a faint, smudged stamp the detector scores below the threshold gets a needless retake request.
+- Late evidence (a gate pass after the bill draft) refreshes an unsent bill; a changed detention rebuilds it as `<no>-v2`. Weighbridge timestamps are not yet extracted (G-P7).
 - Place of supply follows IGST s.12(8) (`gst.place_of_supply.transport`, status secondary): a CA should check it before real forward-charge bills (gap G-B19).
 - WhatsApp Cloud API: template messages for sends outside the 24-hour window are still to do.
 - Alembic migrations and row-level security on child tables are still to do (`src/podpay/db/README.md`).
