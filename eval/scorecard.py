@@ -150,6 +150,24 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                 row["live_note"] = exp["live_note"]
             rows.append(row)
 
+        # --- Form 168 reconciliation (clerk upload in gold/uploads/F168)
+        f168 = gold / "uploads" / "F168" / "expected.yaml"
+        if f168.exists() and (not trips or "F168" in trips):
+            exp168 = yaml.safe_load(f168.read_text(encoding="utf-8"))
+            m["form168_expected"] += 1
+            lines = s.scalars(select(Deduction).where(Deduction.tag == "TDS_NOT_IN_168")).all()
+            target = s.scalars(select(Trip).where(Trip.code == exp168["trip"])).first()
+            hit = [d for d in lines if target and d.trip_id == target.id]
+            ok = len(hit) == 1 and hit[0].allowed == [{"verdict": "follow_up", "amount_paise": exp168["shortfall"], "note": ""}]
+            drafted = ok and s.scalars(select(Message).where(Message.loop == "deduction", Message.trip_id == target.id,
+                                                             Message.template.contains("statement_form"))).first()
+            m["form168_found"] += int(bool(drafted))
+            m["form168_false_flags"] += len(lines) - len(hit)
+            if not drafted:
+                misses.append({"trip": exp168["trip"], "what": "form 168",
+                               "detail": f"expected one TDS_NOT_IN_168 follow_up of {exp168['shortfall']} with a draft; "
+                                         f"got {[(d.trip_id, d.allowed) for d in lines]}", "would_catch": ""})
+
         # --- reading quality (meaningful in SIE live mode)
         for doc in s.scalars(select(Document)).all():
             t = truth.get(doc.media_sha256)
@@ -187,6 +205,8 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
         "bills_correct": pct(m["bills_correct"], m["bills_expected"]),
         "msmed_interest_found": pct(m["msmed_found"], m["msmed_expected"]),
         "follow_up_replies_handled": pct(m["replies_correct"], m["replies_expected"]),
+        "form168_shortfalls_found": pct(m["form168_found"], m["form168_expected"]),
+        "form168_false_flags": m["form168_false_flags"],
         "inr_recovered": inr(m["detention_claimed_paise"] + m["contested_correct_paise"]),
         "inr_detention_claimed": inr(m["detention_claimed_paise"]),
         "inr_contested_correctly": inr(m["contested_correct_paise"]),

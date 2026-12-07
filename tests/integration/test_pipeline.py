@@ -104,3 +104,81 @@ def test_kannada_pod_remark_is_translated_and_kept(env):
         assert row.model == get_knowledge().model("translate")
         d = s.scalars(select(Deduction).where(Deduction.trip_id == trip.id)).one()
         assert d.tag == "SHORTAGE_POD_REMARK" and d.allowed[0]["verdict"] == "accept"
+
+
+def _clerk_upload(name: str, text: str, mime: str = "text/csv") -> None:
+    from podpay.channel.provider import Inbound
+    from podpay.channel.webhook import ingest
+    from podpay.domain import clock
+
+    ingest([Inbound(provider_message_id=f"upload.{name}", sender="clerk", kind="document", ts=clock.now(),
+                    media=text.encode(), mime=mime, filename=name)])
+
+
+def _form168_case(env, tds_shown: str, when):
+    from podpay.db.models import Deduction, Remittance, Trip
+    from podpay.db.session import session_scope
+    from podpay.domain import clock
+
+    _run(env, ["T06"])
+    with session_scope() as s:
+        t06 = s.scalars(select(Trip).where(Trip.code == "T06")).one()
+        d = s.scalars(select(Deduction).where(Deduction.trip_id == t06.id, Deduction.line_ref == "D1")).one()
+        paid_on, ours = s.get(Remittance, d.remittance_id).payment_date, d.amount
+    clock.set_now(when)
+    _clerk_upload("f168.csv", "FORM 168\nDeductor TAN,Payment Date,Tax Deducted\n"
+                              f"BLRD07310Q,{paid_on.isoformat()},{tds_shown}\n")
+    return ours
+
+
+def test_form168_shortfall_after_due_date_is_followed_up(env):
+    from datetime import datetime
+
+    from podpay.db.models import Deduction, Message
+    from podpay.db.session import session_scope
+    from podpay.domain import clock
+
+    ours = _form168_case(env, "100.00", datetime(2027, 2, 3, 11, tzinfo=clock.IST))
+    with session_scope() as s:
+        line = s.scalars(select(Deduction).where(Deduction.tag == "TDS_NOT_IN_168")).one()
+        assert line.allowed == [{"verdict": "follow_up", "amount_paise": ours - 10_000, "note": ""}]
+        draft = s.scalars(select(Message).where(Message.template.contains("tds_statement_form"))).one()
+        assert "Form 140" in draft.text and "Form 131" in draft.text
+
+
+def test_form168_within_tolerance_is_not_flagged(env):
+    from datetime import datetime
+
+    from podpay.db.models import Deduction
+    from podpay.db.session import session_scope
+    from podpay.domain import clock
+
+    ours = _form168_case(env, "224.95", datetime(2027, 2, 3, 11, tzinfo=clock.IST))
+    assert ours == 22_500  # Form 168 shows 5 paise less: inside the rounding tolerance
+    with session_scope() as s:
+        assert s.scalars(select(Deduction).where(Deduction.tag == "TDS_NOT_IN_168")).first() is None
+
+
+def test_form168_before_statement_due_date_is_not_flagged(env):
+    from datetime import datetime
+
+    from podpay.db.models import ComplianceDoc, Deduction
+    from podpay.db.session import session_scope
+    from podpay.domain import clock
+
+    _form168_case(env, "0.00", datetime(2027, 1, 20, 11, tzinfo=clock.IST))
+    with session_scope() as s:
+        assert s.scalars(select(Deduction).where(Deduction.tag == "TDS_NOT_IN_168")).first() is None
+        rec = s.scalars(select(ComplianceDoc).where(ComplianceDoc.kind == "form_168")).one().data["reconciliation"]
+        assert [r["status"] for r in rec if r["shipper_code"] == "cement_dealer"] == ["not_due"]
+
+
+def test_unreadable_form168_goes_to_review(env):
+    from podpay.db.models import ReviewItem
+    from podpay.db.session import session_scope
+
+    _run(env, [])
+    _clerk_upload("f168.txt", "FORM 168 annual tax statement\nThe deductor details are attached separately; "
+                              "amounts are shown in the portal.", "text/plain")
+    with session_scope() as s:
+        assert s.scalars(select(ReviewItem).where(ReviewItem.reason == "form168_unparsed")).first() is not None

@@ -34,7 +34,7 @@ def load(seed_path: Path, reset: bool = True) -> dict:
         for code, sh in seed["shippers"].items():
             row = Shipper(operator_id=operator.id, code=code, name=sh["name"], gstin=sh["gstin"], entity_type=sh["entity_type"],
                           industry=sh["industry"], contact_name=sh["contact_name"], contact_phone=sh["contact_phone"],
-                          contact_language=sh["contact_language"])
+                          contact_language=sh["contact_language"], tan=sh.get("tan"))
             s.add(row)
             s.flush()
             shippers[code] = row

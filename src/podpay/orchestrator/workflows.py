@@ -34,6 +34,7 @@ from podpay.db.models import (
 )
 from podpay.db.session import session_scope
 from podpay.deductions import context as dctx
+from podpay.deductions import form168
 from podpay.deductions.classify import tag_line
 from podpay.deductions.remittance import parse as parse_remittance
 from podpay.deductions.verdicts import allowed_dicts, needs_owner
@@ -118,7 +119,7 @@ def _process(session, msg: InboundMessage, k, gw) -> None:
         if media.kind == "voice":
             _voice(session, msg, data, media, k, gw)
         else:
-            _document(session, msg, data, k, gw, role)
+            _document(session, msg, data, k, gw, role, media.mime)
         return
     if not msg.text:
         return
@@ -159,8 +160,8 @@ def _voice(session, msg: InboundMessage, data: bytes, media: Media, k, gw) -> No
         repo.open_review(session, f"trip:{msg.trip_id}", "driver_problem", result.transcript_en or result.text, msg.trip_id)
 
 
-def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str) -> None:
-    result = read_photo(gw, data)
+def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str, mime: str | None = None) -> None:
+    result = read_photo(gw, data, mime=mime)
     doc = _save_document(session, msg, result, k.model("ocr"))
     ev = Evidence(trip_id=msg.trip_id, source="photo", media_sha256=msg.media_sha256, document_id=doc.id,
                   ts=msg.received_at, quoted_text=result.text[:500], data={"role": ROLE.get(result.doc_type, "photo")})
@@ -169,6 +170,9 @@ def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str) -> No
     min_conf = float(k.agents["review"]["min_ocr_confidence"])
     if result.doc_type == DocType.REMITTANCE:
         dispatch("process_remittance", {"document_id": doc.id, "sender": msg.sender}, key=f"remittance:{doc.id}")
+        return
+    if result.doc_type == DocType.FORM_168:
+        dispatch("process_form168", {"document_id": doc.id}, key=f"form168:{doc.id}")
         return
     if result.doc_type == DocType.UNKNOWN or (result.ocr_confidence < min_conf and result.doc_type != DocType.POD):
         repo.open_review(session, f"document:{doc.id}", "low_confidence",
@@ -372,6 +376,44 @@ def _remittance(session, doc, parsed, trip: Trip, bill: Bill, k, gw) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
+# Form 168: TDS reconciliation (the clerk uploads the annual tax statement)
+# ---------------------------------------------------------------------------------------------
+
+
+def process_form168(document_id: int) -> None:
+    k, gw = get_knowledge(), get_gateway()
+    with session_scope() as session, span("process_form168", document_id=document_id):
+        doc = session.get(Document, document_id)
+        operator = session.scalars(select(Operator).order_by(Operator.id)).first()
+        parsed = form168.parse(doc.text)
+        if parsed.problems:
+            repo.open_review(session, f"document:{doc.id}", "form168_unparsed",
+                             f"Form 168 not read: {'; '.join(parsed.problems)[:300]}", None)
+            if not parsed.rows:
+                return
+        ev = session.scalars(select(Evidence).where(Evidence.document_id == doc.id)).first()
+        stored = form168.store(session, operator.id, parsed, ev.id if ev else None, clock.now().date())
+        results = form168.reconcile(session, stored, k, clock.now().date())
+        stored.data = {**stored.data, "reconciliation": [r.as_dict() for r in results]}
+        for result in results:
+            if result.status != "shortfall":
+                continue
+            line = form168.shortfall_line(session, result)
+            if line is None:
+                continue
+            ctx = dctx.build(session, line, k)
+            evaluation = engine.evaluate("TDS_NOT_IN_168", ctx, k)
+            line.tag, line.tag_confidence, line.allowed = "TDS_NOT_IN_168", 1.0, allowed_dicts(evaluation)
+            line.facts, line.rule_ids, line.knowledge_version = evaluation.facts, evaluation.legal_basis, k.version
+            repo.save_checks(session, f"deduction:{line.id}", evaluation.checks, k.version)
+            token = current_trip_id.set(line.trip_id)
+            try:
+                run_deduction(session, result.remittance, [line], k, gw)
+            finally:
+                current_trip_id.reset(token)
+
+
+# ---------------------------------------------------------------------------------------------
 # follow-ups
 # ---------------------------------------------------------------------------------------------
 
@@ -461,6 +503,7 @@ HANDLERS = {
     "verify_pod": verify_pod,
     "build_bill": build_bill,
     "process_remittance": process_remittance,
+    "process_form168": process_form168,
     "shipper_reply": shipper_reply,
     "followup_due": followup_due,
     "open_overdue_case": open_overdue_case,

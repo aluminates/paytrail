@@ -36,11 +36,18 @@ def detect_doc_type(gateway: SIEGateway, text: str) -> DocType:
     return DocType(label) if label else DocType.UNKNOWN
 
 
-def read_photo(gateway: SIEGateway, data: bytes, hint: DocType | None = None) -> ReadResult:
-    try:
-        text = read_image(gateway, data)
-    except SIECallFailed as error:
-        return ReadResult(doc_type=hint or DocType.UNKNOWN, ocr_confidence=0.0, problems=[str(error)])
+TEXT_MIMES = ("text/", "application/csv", "application/json")
+
+
+def read_photo(gateway: SIEGateway, data: bytes, hint: DocType | None = None, mime: str | None = None) -> ReadResult:
+    """A photo or scan goes through SIE OCR; a text or CSV upload (a clerk's export) is read as is."""
+    if (mime or "").lower().startswith(TEXT_MIMES):
+        text = data.decode("utf-8", errors="replace")
+    else:
+        try:
+            text = read_image(gateway, data)
+        except SIECallFailed as error:
+            return ReadResult(doc_type=hint or DocType.UNKNOWN, ocr_confidence=0.0, problems=[str(error)])
     min_chars = int(gateway.k.models["thresholds"]["min_ocr_chars"])
     doc_type = detect_doc_type(gateway, text) if len(text) >= min_chars else (hint or DocType.UNKNOWN)
     result = ReadResult(doc_type=doc_type, text=text)

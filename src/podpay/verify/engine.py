@@ -18,7 +18,7 @@ from podpay.domain.enums import CheckOutcome as O
 from podpay.domain.enums import TaxMode, Verdict
 from podpay.domain.models import AllowedVerdict as A
 from podpay.domain.models import Check, TagEvaluation
-from podpay.domain.money import Paise, pct
+from podpay.domain.money import Paise, inr, pct
 from podpay.knowledge import Knowledge
 from podpay.verify import gst as gst_rules
 from podpay.verify import tds as tds_rules
@@ -215,14 +215,24 @@ def _tds_valid(ctx: DeductionContext, k: Knowledge) -> TagEvaluation:
     return _eval(k, "TDS_VALID", checks, [A(Verdict.ACCEPT, 0, notes)], ctx)
 
 
+def _form_names(k: Knowledge) -> dict[str, dict[str, Any]]:
+    """Form names contain digits, so drafts cite them as facts from knowledge/, never typed."""
+    return {"statement_form": fact(k.value("tds.forms", "deductee_statement", "form"), "text"),
+            "tds_statement_form": fact(k.value("tds.forms", "statement", "form"), "text"),
+            "certificate_form": fact(k.value("tds.forms", "certificate", "form"), "text")}
+
+
 @handles("TDS_NOT_IN_168")
 def _tds_168(ctx: DeductionContext, k: Knowledge) -> TagEvaluation:
     if ctx.form168_tds is None:
-        return _eval(k, "TDS_NOT_IN_168", [Check("tds.forms", O.INFO, "Form 168 not yet available")], [A(Verdict.ACCEPT)], ctx)
+        return _eval(k, "TDS_NOT_IN_168", [Check("tds.forms", O.INFO, "Form 168 not yet available")], [A(Verdict.ACCEPT)], ctx,
+                     **_form_names(k))
     gap = ctx.amount - ctx.form168_tds
-    checks = [Check("tds.forms", O.FAIL if gap > _tol(k) else O.PASS, f"Form 168 shows {ctx.form168_tds}, deducted {ctx.amount}")]
+    checks = [Check("tds.forms", O.FAIL if gap > _tol(k) else O.PASS,
+                    f"Form 168 shows {inr(ctx.form168_tds)}; TDS deducted {inr(ctx.amount)}", value=gap)]
     allowed = [A(Verdict.FOLLOW_UP, gap)] if gap > _tol(k) else [A(Verdict.ACCEPT)]
-    return _eval(k, "TDS_NOT_IN_168", checks, allowed, ctx, form168_amount=fact(ctx.form168_tds, "money"))
+    return _eval(k, "TDS_NOT_IN_168", checks, allowed, ctx, form168_amount=fact(ctx.form168_tds, "money"),
+                 our_tds=fact(ctx.amount, "money"), **_form_names(k))
 
 
 # ---------------------------------------------------------------------------------------------

@@ -66,6 +66,7 @@ class Shipper(Base):
     code: Mapped[str] = mapped_column(String(40), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     gstin: Mapped[str | None] = mapped_column(String(15))
+    tan: Mapped[str | None] = mapped_column(String(10))  # TDS deductor account no.: how Form 168 names the payer
     entity_type: Mapped[str] = mapped_column(String(30))  # body_corporate | partnership_firm | registered_person | individual ...
     industry: Mapped[str] = mapped_column(String(30))  # fmcg | cement | fertiliser
     contact_name: Mapped[str] = mapped_column(String(100))

@@ -15,6 +15,23 @@ def tax_year(d: date) -> str:
     return f"{start}-{str(start + 1)[2:]}"
 
 
+QUARTERS = {4: "Q1", 5: "Q1", 6: "Q1", 7: "Q2", 8: "Q2", 9: "Q2", 10: "Q3", 11: "Q3", 12: "Q3", 1: "Q4", 2: "Q4", 3: "Q4"}
+
+
+def quarter_of(d: date) -> tuple[str, str]:
+    """('2026-27', 'Q3') for a payment on 3 Dec 2026."""
+    return tax_year(d), QUARTERS[d.month]
+
+
+def statement_due_date(year: str, quarter: str, k: Knowledge) -> date:
+    """Due date of the quarterly TDS statement (Form 140) for a tax year's quarter (knowledge/rules/tds.yaml)."""
+    dues = k.value("tds.forms", "statement", "due_dates")
+    key = next(name for name in dues if name.startswith(quarter + "_"))
+    month, day = (int(x) for x in str(dues[key]).split("-"))
+    start = int(year[:4])
+    return date(start + 1 if month <= 3 or quarter == "Q4" else start, month, day)
+
+
 def regime(d: date, k: Knowledge) -> str:
     switch = k.rules["tds.contractor.rate"]["effective_from"]
     return "ita2025" if d >= switch else "ita1961"

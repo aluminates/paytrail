@@ -24,8 +24,19 @@ import yaml
 
 from data.generate import documents as docs
 from data.generate.catalog import (
-    DRIVERS, OPERATOR, SHIPPERS, TRIPS, VEHICLES, TripSpec, freight, history_payments, t0, transit_hours, unit_value,
+    DRIVERS,
+    OPERATOR,
+    SHIPPERS,
+    TRIPS,
+    VEHICLES,
+    TripSpec,
+    freight,
+    history_payments,
+    t0,
+    transit_hours,
+    unit_value,
 )
+from podpay.domain.clock import IST
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -104,7 +115,7 @@ class TripWriter:
         (self.folder / "expected.yaml").write_text(yaml.safe_dump(expected, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
 
-def build_trip(spec: TripSpec, out: Path, truth: dict, index: int) -> tuple[dict, dict]:
+def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: list | None = None) -> tuple[dict, dict]:
     sh = SHIPPERS[spec.shipper]
     km = sh["routes"][spec.route]
     driver = DRIVERS[spec.driver]
@@ -249,6 +260,9 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int) -> tuple[dict
             exp.append({"line_ref": "M1", "tag": "MSMED_INTEREST_OMITTED", "verdict": "review", "contest_amount": None})
         expected["deductions"] = exp
         utr = f"NEFTN{pay_at:%y%m%d}{spec.lr_no}"
+        if tds_paid is not None:
+            tds_paid += [{"trip": spec.code, "shipper": spec.shipper, "date": pay_at.date(), "paid": total, "tds": amount}
+                         for _, reason, amount, _ in lines if reason.startswith("TDS")]
         w.photo("remittance.jpg", pay_at, sh["contact_phone"],
                 docs.remittance_lines(sh, pay_at.date().isoformat(), utr, spec.lr_no, total, lines),
                 caption="Payment advice", seed=seed + 11)
@@ -283,9 +297,11 @@ def build(out_root: Path) -> dict:
     (gold / "trips").mkdir(parents=True)
     truth: dict = {}
     bookings = []
+    tds_paid: list[dict] = []
     for i, spec in enumerate(TRIPS):
-        booking, _ = build_trip(spec, gold / "trips", truth, i)
+        booking, _ = build_trip(spec, gold / "trips", truth, i, tds_paid)
         bookings.append(booking)
+    build_form168(gold / "uploads", tds_paid)
     (gold / "truth_index.json").write_text(json.dumps(truth, indent=1, ensure_ascii=False), encoding="utf-8")
     seed = {"operator": OPERATOR, "vehicles": VEHICLES, "drivers": DRIVERS,
             "shippers": {code: {k: v for k, v in s.items()} for code, s in SHIPPERS.items()},
@@ -293,6 +309,45 @@ def build(out_root: Path) -> dict:
     (out_root / "seed").mkdir(parents=True, exist_ok=True)
     (out_root / "seed" / "seed.json").write_text(json.dumps(seed, indent=1, ensure_ascii=False), encoding="utf-8")
     return {"trips": len(bookings), "media": len(truth)}
+
+
+FORM168_MISSING_TRIP = "T06"  # the cement dealer never reported this trip's TDS (unique date and amount)
+FORM168_UPLOADED_AT = datetime(2027, 2, 3, 11, 0, tzinfo=IST)  # after the Q3 Form 140 due date (31 Jan)
+
+
+def _quarter(d) -> str:
+    year = d.year if d.month >= 4 else d.year - 1
+    q = {4: 1, 5: 1, 6: 1, 7: 2, 8: 2, 9: 2, 10: 3, 11: 3, 12: 3}.get(d.month, 4)
+    return f"{year}-{str(year + 1)[2:]} Q{q}"
+
+
+def build_form168(out: Path, tds_paid: list[dict]) -> None:
+    """The clerk's Form 168 export: every TDS deduction except one trip's, plus its answer key."""
+    def rs(p: int) -> str:
+        return f"{p // 100}.{p % 100:02d}"
+
+    folder = out / "F168"
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = ["FORM 168 - ANNUAL TAX STATEMENT (TDS on PAN " + OPERATOR["pan"] + ")",
+            "Deductor TAN,Deductor Name,Section,Payment Date,Amount Paid,Tax Deducted,Quarter"]
+    missing = [r for r in tds_paid if r["trip"] == FORM168_MISSING_TRIP]
+    for r in sorted(tds_paid, key=lambda r: r["date"]):
+        if r in missing:
+            continue
+        sh = SHIPPERS[r["shipper"]]
+        rows.append(f'{sh["tan"]},"{sh["name"]}",393,{r["date"].isoformat()},{rs(r["paid"])},{rs(r["tds"])},'
+                    f'{_quarter(r["date"]).split()[1]}')
+    (folder / "form168.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    (folder / "events.json").write_text(json.dumps([{
+        "at": FORM168_UPLOADED_AT.isoformat(), "from": "clerk", "type": "document", "file": "form168.csv",
+        "mime": "text/csv", "caption": "Form 168"}], indent=1), encoding="utf-8")
+    gap = missing[0]
+    twins = [r for r in tds_paid if r["shipper"] == gap["shipper"] and (r["date"], r["tds"]) == (gap["date"], gap["tds"])]
+    assert len(twins) == 1, "the missing trip must be identifiable from Form 168 (unique date and amount)"
+    expected = {"trip": gap["trip"], "payer": gap["shipper"], "quarter": _quarter(gap["date"]),
+                "shortfall": sum(r["tds"] for r in missing),
+                "payers_matching": sorted({r["shipper"] for r in tds_paid} - {gap["shipper"]})}
+    (folder / "expected.yaml").write_text(yaml.safe_dump(expected, sort_keys=False), encoding="utf-8")
 
 
 def main() -> None:

@@ -36,8 +36,11 @@ GOLD = ROOT / "data" / "gold"
 
 
 def load_events(gold: Path, trips: list[str] | None = None) -> list[tuple[str, dict, Path]]:
+    """Trip messages plus clerk uploads (gold/uploads/<name>, e.g. F168). A subset run includes an
+    upload only when it is named: --trips T05 T10 F168."""
     events = []
-    for folder in sorted((gold / "trips").iterdir()):
+    folders = sorted((gold / "trips").iterdir()) + sorted((gold / "uploads").iterdir() if (gold / "uploads").exists() else [])
+    for folder in folders:
         if trips and folder.name not in trips:
             continue
         for event in json.loads((folder / "events.json").read_text(encoding="utf-8")):

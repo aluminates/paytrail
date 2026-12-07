@@ -67,3 +67,35 @@ def test_eway_validity(k):
     assert valid_days(150, k) == 1
     exp = expiry(datetime(2026, 11, 1, 9, 0), 410, k)
     assert (exp.day, exp.hour, exp.minute) == (4, 23, 59)
+
+
+def test_quarters_and_form140_due_dates(k):
+    from datetime import date
+
+    from podpay.verify.tds import quarter_of, statement_due_date
+
+    assert quarter_of(date(2026, 12, 3)) == ("2026-27", "Q3") and quarter_of(date(2027, 2, 10)) == ("2026-27", "Q4")
+    assert statement_due_date("2026-27", "Q1", k) == date(2026, 7, 31)
+    assert statement_due_date("2026-27", "Q3", k) == date(2027, 1, 31)
+    assert statement_due_date("2026-27", "Q4", k) == date(2027, 5, 31)
+
+
+def test_form168_parser_reads_csv_and_pipes():
+    from podpay.deductions.form168 import parse
+
+    csv_text = ("FORM 168 - ANNUAL TAX STATEMENT\n"
+                "Deductor TAN,Deductor Name,Section,Payment Date,Amount Paid,Tax Deducted,Quarter\n"
+                'BLRD07310Q,"Dharwad Cement Traders",393,2026-11-05,"22,500.00",225.00,Q3\n')
+    pipes = ("Name of Deductor | TAN | Tax Deducted | Payment Date\n"
+             "Dharwad Cement Traders | BLRD07310Q | 225.00 | 05/11/2026\n")
+    for text in (csv_text, pipes):
+        parsed = parse(text)
+        assert not parsed.problems
+        assert parsed.by_tan_quarter() == {"BLRD07310Q|2026-27 Q3": 22_500}
+
+
+def test_form168_unknown_layout_is_not_guessed():
+    from podpay.deductions.form168 import parse
+
+    parsed = parse("Annual statement\nDharwad Cement Traders paid 225 in November")
+    assert not parsed.rows and "layout not recognised" in parsed.problems[0]

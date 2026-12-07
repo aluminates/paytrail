@@ -107,9 +107,27 @@ function TripDetail({ id }) {
   );
 }
 
+function Form168() {
+  const [data] = useData("/form168");
+  if (!data || !data.uploaded) return <p className="muted">Form 168: not uploaded yet (the clerk uploads it from Uploads or /api/uploads).</p>;
+  return (
+    <>
+      <h4>Form 168 reconciliation · uploaded {data.uploaded} {data.evidence_id && <a href={`/api/evidence/${data.evidence_id}`} target="_blank">E{data.evidence_id}</a>}</h4>
+      <table>
+        <thead><tr><th>Payer</th><th>Quarter</th><th>Our TDS</th><th>Form 168 TDS</th><th>Difference</th><th>Statement due</th><th>Status</th></tr></thead>
+        <tbody>{data.rows.map((r) => (
+          <tr key={r.tan + r.quarter}><td>{r.payer}</td><td>{r.quarter}</td><td>{inr(r.our_tds)}</td><td>{inr(r.form168_tds)}</td>
+            <td>{inr(r.difference)}</td><td>{r.statement_due}</td><td className={r.status === "shortfall" ? "contest" : ""}>{r.status}</td></tr>))}</tbody>
+      </table>
+    </>
+  );
+}
+
 function Deductions() {
   const [rows] = useData("/deductions");
   return (
+    <>
+    <Form168 />
     <table>
       <thead><tr><th>Trip</th><th>Line</th><th>Reason</th><th>Amount</th><th>Tag</th><th>Verdict</th><th>Contest</th><th>Legal basis</th></tr></thead>
       <tbody>{rows && rows.map((d) => (
@@ -118,6 +136,7 @@ function Deductions() {
           <td className={d.verdict}>{d.verdict || d.allowed?.[0]?.verdict}</td><td>{inr(d.contest_amount)}</td><td className="muted">{d.rule_ids?.join(", ")}</td>
         </tr>))}</tbody>
     </table>
+    </>
   );
 }
 

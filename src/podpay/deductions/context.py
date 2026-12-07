@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from podpay.billing.bill import contract_for
 from podpay.db import repositories as repo
 from podpay.db.models import Bill, ComplianceDoc, Deduction, Operator, Shipper, Trip
+from podpay.deductions.form168 import reported_tds
 from podpay.domain import clock
 from podpay.domain.dates import parse_date, parse_datetime, parse_int
 from podpay.knowledge import Knowledge
@@ -79,10 +80,7 @@ def build(session: Session, deduction: Deduction, k: Knowledge) -> DeductionCont
         gross_list.append(remittance.gross)
     first_payment = min([p.paid_on for p in payments] + [pay_date])
 
-    form168 = repo.compliance(session, operator.id, "form_168")
-    form168_tds = None
-    if form168:
-        form168_tds = (form168.data or {}).get("tds_by_payer", {}).get(shipper.code)
+    form168_tds = reported_tds(session, operator.id, shipper.tan, pay_date)
 
     ledger_doc = session.query(ComplianceDoc).filter(ComplianceDoc.kind == "ledger").order_by(ComplianceDoc.id.desc()).first()
     ledger = ((ledger_doc.data or {}).get(trip.lr_no, {}) if (ledger_doc and trip) else {})

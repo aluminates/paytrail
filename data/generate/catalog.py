@@ -35,7 +35,7 @@ DRIVERS = [
 
 SHIPPERS = {
     "fmcg_distributor": {
-        "name": "Malnad FMCG Distributors Pvt Ltd", "pan": "AABCM4821K", "entity_type": "body_corporate",
+        "name": "Malnad FMCG Distributors Pvt Ltd", "pan": "AABCM4821K", "tan": "BLRM04821K", "entity_type": "body_corporate",
         "industry": "fmcg", "contact_name": "Shwetha (Accounts)", "contact_phone": "+919900000201",
         "contact_language": "kn", "consignee": "Sri Lakshmi Agencies",
         "contract": {"credit_days": 45, "rate_basis": "trip", "rates": {"Hubballi-Bengaluru": 3800000, "Hubballi-Belagavi": 1450000},
@@ -46,7 +46,7 @@ SHIPPERS = {
         "goods": "FMCG goods (cartons)", "packages": 400, "kg": 9200, "invoice_value": 64000000,  # Rs 1,600 per carton
     },
     "cement_dealer": {
-        "name": "Dharwad Cement Traders", "pan": "AAFFD7310Q", "entity_type": "partnership_firm",
+        "name": "Dharwad Cement Traders", "pan": "AAFFD7310Q", "tan": "BLRD07310Q", "entity_type": "partnership_firm",
         "industry": "cement", "contact_name": "Gupta ji (Accounts)", "contact_phone": "+919900000202",
         "contact_language": "hi", "consignee": "Dharwad Cement Traders, Hubballi depot",
         "contract": {"credit_days": 30, "rate_basis": "tonne", "rates": {"Bagalkot-Hubballi": 90000},
@@ -57,7 +57,7 @@ SHIPPERS = {
         "goods": "Cement (50 kg bags)", "packages": 500, "kg": 25000, "invoice_value": 17500000,  # Rs 350 per bag, Rs 7/kg
     },
     "fertiliser_co": {
-        "name": "Krishna Agro Fertilisers Ltd", "pan": "AAACK5512M", "entity_type": "body_corporate",
+        "name": "Krishna Agro Fertilisers Ltd", "pan": "AAACK5512M", "tan": "BLRK05512M", "entity_type": "body_corporate",
         "industry": "fertiliser", "contact_name": "Mr. Nagaraj", "contact_phone": "+919900000203",
         "contact_language": "en", "consignee": "Krishna Agro depot, Davanagere",
         "contract": {"credit_days": 60, "rate_basis": "trip", "rates": {"Hubballi-Davanagere": 2100000},

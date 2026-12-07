@@ -35,4 +35,4 @@ Closed in round 2: G-B3 (annual declaration before the first payment), G-B4 (s.5
 | G-P3 | ~~Non-English POD remarks: translate before classifying~~ **closed 7 Dec**: MADLAD `remark_en` before classifying; T25 now correct in mock (live depends on MADLAD) | `read/pipeline.py`, `verify/pod.py` |
 | G-P4 | WhatsApp template messages outside the 24-hour window | `channel/whatsapp_cloud.py` |
 | G-P5 | Alembic migrations; row-level security on child tables | `db/` |
-| G-P6 | Form 168 upload and reconciliation (TDS_NOT_IN_168 handler exists; no intake yet) | `orchestrator/workflows.py` |
+| G-P6 | ~~Form 168 upload and reconciliation~~ **closed 7 Dec**: clerk upload (CSV/text/OCR) → per payer and quarter reconciliation after the Form 140 due date → TDS_NOT_IN_168 follow-up (R3) | `deductions/form168.py`, `orchestrator/workflows.py` |

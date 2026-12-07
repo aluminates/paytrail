@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 from sqlalchemy import select
 
-from podpay.db.models import Case, CheckResult, Deduction, ReviewItem
+from podpay.db.models import Case, CheckResult, ComplianceDoc, Deduction, ReviewItem
 from podpay.db.session import session_scope
 
 router = APIRouter(tags=["deductions"])
@@ -34,3 +34,14 @@ def list_reviews() -> list[dict]:
     with session_scope() as s:
         return [{"id": r.id, "subject": r.subject, "reason": r.reason, "detail": r.detail, "trip_id": r.trip_id,
                  "status": r.status} for r in s.scalars(select(ReviewItem).order_by(ReviewItem.id.desc())).all()]
+
+
+@router.get("/form168")
+def form168_reconciliation() -> dict:
+    """The latest Form 168 upload and its reconciliation per payer and quarter."""
+    with session_scope() as s:
+        doc = s.scalars(select(ComplianceDoc).where(ComplianceDoc.kind == "form_168").order_by(ComplianceDoc.id.desc())).first()
+        if doc is None:
+            return {"uploaded": None, "rows": []}
+        return {"uploaded": doc.signed_date, "tax_year": doc.tax_year, "evidence_id": doc.evidence_id,
+                "rows": (doc.data or {}).get("reconciliation", [])}

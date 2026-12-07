@@ -119,7 +119,10 @@ curl -X POST localhost:8000/webhook/mock -H 'content-type: application/json' \
   -d '{"id":"m1","from":"+919845000101","type":"text","text":"Reached LR 4501","ts":"2026-10-01T22:30:00+05:30"}'
 # a photo: "type":"image", "media_b64": "<base64>", "mime":"image/jpeg", "text":"POD LR 4501"
 ```
-The clerk can upload a remittance PDF or photo with `POST /api/uploads` (multipart `file`).
+The clerk can upload a remittance PDF or photo with `POST /api/uploads` (multipart `file`), and
+Form 168 the same way (CSV or text export, or a photo/PDF for OCR; layout in `deductions/form168.py`).
+It is reconciled per payer and quarter; a shortfall after the Form 140 due date becomes a
+`TDS_NOT_IN_168` follow-up draft. The result shows on the Deductions page.
 The owner approves from the dashboard, or with WhatsApp buttons (`approve:<id>`) once the
 Cloud API is connected (`WHATSAPP_PROVIDER=cloud`; see `channel/whatsapp_cloud.py`).
 
