@@ -91,6 +91,21 @@ The model id and limits (`max_steps`, `max_revisions`) are in `knowledge/agents.
 default is `claude-sonnet-5-5`; `CLAUDE_DEPLOYMENT` overrides it. Errors log the Foundry
 `request-id` / `apim-request-id` headers for support tickets.
 
+## 3b. A forward-charge operator (second gold set)
+
+Ramesh bills under reverse charge (no GST on his bills). `data/gold_fcm` is a second, separate
+world: **Basava Logistics**, GST-registered, forward charge at 18% (Annexure V filed for 2026-27),
+with a Karnataka and a Maharashtra shipper. Its tax invoices carry SAC 9965, the place of supply,
+both GSTINs and the Annexure III declaration; GST is split CGST + SGST within Karnataka and IGST to
+Maharashtra. If the Annexure V date or year is missing or outside the 1 Jan–31 Mar window, the bill
+falls back to reverse charge and the owner is told.
+
+```bash
+make scorecard-fcm      # 5 trips: intra-state, inter-state, TDS on GST, GST withheld before/after GSTR-1
+```
+The clerk ticks "reported in GSTR-1" on a forward-charge bill (Trips page) so a payer's
+"GST withheld pending GSTR-1" deduction is contested instead of followed up.
+
 ## 4. Live test runs
 
 | Command | SIE | Claude | Trips | What it shows |

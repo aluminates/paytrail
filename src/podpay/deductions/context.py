@@ -68,7 +68,7 @@ def build(session: Session, deduction: Deduction, k: Knowledge) -> DeductionCont
     if bill:
         det_line = next((line for line in bill.lines if line.kind == "detention"), None)
         bill_view = {"bill_no": bill.bill_no, "bill_date": bill.bill_date, "subtotal": bill.subtotal, "gst": bill.gst,
-                     "total": bill.total, "tax_mode": bill.tax_mode,
+                     "total": bill.total, "tax_mode": bill.tax_mode, "gstr1_reported": bill.gstr1_reported,
                      "freight": sum(line.amount for line in bill.lines if line.kind == "freight"),
                      "detention": {"amount": det_line.amount, "evidence_ids": det_line.evidence_ids,
                                    "hours": float(det_line.quantity)}

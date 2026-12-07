@@ -41,10 +41,14 @@ def test_gst_decision_tree(k):
     assert decide(issues_lr=False, forward_charge_option=None, **common).mode == TaxMode.EXEMPT
     rcm = decide(issues_lr=True, forward_charge_option=None, **common)
     assert rcm.mode == TaxMode.RCM5 and rcm.rate == 0.0 and "reverse charge" in rcm.note
-    fcm = decide(issues_lr=True, forward_charge_option="FCM18", **common)
-    assert fcm.mode == TaxMode.FCM18 and fcm.rate == 0.18
-    old = decide(issues_lr=True, forward_charge_option="FCM18", **{**common, "bill_date": date(2025, 9, 1)})
+    annex = dict(annexure_v_filed_on=date(2025, 2, 10), annexure_v_fy="2025-26")
+    fcm = decide(issues_lr=True, forward_charge_option="FCM18", **common, **annex)
+    assert fcm.mode == TaxMode.FCM18 and fcm.rate == 0.18 and "2025-26" in fcm.note
+    old = decide(issues_lr=True, forward_charge_option="FCM18", **{**common, "bill_date": date(2025, 9, 1)}, **annex)
     assert old.rate == 0.12  # before 22 Sep 2025
+    late = decide(issues_lr=True, forward_charge_option="FCM18", **common,
+                  annexure_v_filed_on=date(2025, 4, 10), annexure_v_fy="2025-26")  # outside 1 Jan-31 Mar
+    assert late.mode == TaxMode.RCM5 and "outside" in late.owner_note and not late.flag_owner
     assert decide(issues_lr=True, forward_charge_option=None, **{**common, "goods": "food grain"}).mode == TaxMode.EXEMPT
     assert decide(issues_lr=True, forward_charge_option=None, **{**common, "freight": 70_000}).mode == TaxMode.EXEMPT
 
@@ -99,3 +103,36 @@ def test_form168_unknown_layout_is_not_guessed():
 
     parsed = parse("Annual statement\nDharwad Cement Traders paid 225 in November")
     assert not parsed.rows and "layout not recognised" in parsed.problems[0]
+
+
+def test_gst_split_intra_and_inter_state(k):
+    from podpay.verify.gst import split
+
+    ka, ka2, mh = "29AAFFB1234C1Z5", "29AABCM4821K1ZU", "27AABCS9876D1Z2"
+    pos, heads = split(0.18, 5_000_000, ka, ka2, k)
+    assert pos == "29" and heads == [("cgst", 0.09, 450_000), ("sgst", 0.09, 450_000)]
+    pos, heads = split(0.18, 5_000_000, ka, mh, k)
+    assert pos == "27" and heads == [("igst", 0.18, 900_000)]
+
+
+def test_annexure_v_window(k):
+    from podpay.verify.gst import fcm_option_valid
+
+    assert fcm_option_valid("FCM18", date(2026, 2, 15), "2026-27", date(2026, 11, 2), k)[0]
+    assert fcm_option_valid("FCM18", date(2026, 2, 15), "2026-27", date(2027, 6, 1), k)[0]  # continues next year
+    assert not fcm_option_valid("FCM18", date(2026, 2, 15), "2026-27", date(2026, 3, 20), k)[0]  # before its first year
+    assert not fcm_option_valid("FCM18", None, None, date(2026, 11, 2), k)[0]
+
+
+def test_tds_on_gst_partial_excludes_gst(k):
+    from datetime import date as d
+
+    from podpay.verify import engine
+
+    ctx = engine.DeductionContext(reason_text="TDS @2% u/s 393", amount=118_000, payment_date=d(2026, 12, 1),
+                                  today=d(2026, 12, 1), lr_no="7103",
+                                  bill={"subtotal": 5_000_000, "gst": 900_000, "total": 5_900_000, "tax_mode": "FCM18"},
+                                  operator={"pan": "AAJFB6123P"}, payments_this_year=[5_900_000])
+    tag = engine.refine(None, "tds", ctx, k)
+    ev = engine.evaluate(tag, ctx, k)
+    assert tag == "TDS_ON_GST" and [(a.verdict, a.amount) for a in ev.allowed] == [("partial", 18_000)]

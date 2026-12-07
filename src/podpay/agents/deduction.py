@@ -62,6 +62,10 @@ def _mock_policy(deductions: list[Deduction], k: Knowledge, attach: list[int]):
                                  f"{{{{fact:{ref}.statement_form}}}}. Please file or correct your "
                                  f"{{{{fact:{ref}.tds_statement_form}}}} and issue {{{{fact:{ref}.certificate_form}}}}; "
                                  f"we cannot claim the credit until it is reported.{cite}")
+                elif d.tag == "GST_WITHHELD_PENDING_FILING" and verdict == Verdict.FOLLOW_UP.value:
+                    parts.append(f"- GST of {{{{fact:{d.line_ref}.contest_amount}}}} is held until our invoice shows in "
+                                 f"your GST return data. We are filing our return now; please release the GST as soon "
+                                 f"as it appears.{cite}")
                 else:
                     parts.append(f"- {LABEL.get(family, 'Deduction')}: we request "
                                  f"{{{{fact:{d.line_ref}.contest_amount}}}}.{cite}")

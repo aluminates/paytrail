@@ -15,6 +15,9 @@ _env.filters["inr"] = inr
 
 
 def bill_html(context: dict[str, Any]) -> str:
+    from podpay.knowledge import get_knowledge
+
+    context = {"sac": get_knowledge().value("gst.gta.place_of_supply", "sac"), **context}
     return _env.get_template("bill.html").render(**context)
 
 

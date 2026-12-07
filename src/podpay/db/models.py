@@ -33,6 +33,8 @@ class Operator(Base):
     gta_registered: Mapped[bool] = mapped_column(Boolean, default=False)
     issues_lr: Mapped[bool] = mapped_column(Boolean, default=True)
     forward_charge_option: Mapped[str | None] = mapped_column(String(8))  # None | FCM5 | FCM18 (Annexure V)
+    annexure_v_filed_on: Mapped[date | None] = mapped_column(Date)
+    annexure_v_fy: Mapped[str | None] = mapped_column(String(9))  # first financial year of the option, "2026-27"
     udyam_no: Mapped[str | None] = mapped_column(String(30))
     udyam_category: Mapped[str | None] = mapped_column(String(10))  # micro | small | medium
     udyam_date: Mapped[date | None] = mapped_column(Date)
@@ -237,6 +239,8 @@ class Bill(Base):
     gst: Mapped[int] = mapped_column(BigInteger, default=0)
     total: Mapped[int] = mapped_column(BigInteger)
     status: Mapped[str] = mapped_column(String(15), default="draft")  # draft | held | submitted | paid
+    place_of_supply: Mapped[str | None] = mapped_column(String(2))  # GST state code of the recipient
+    gstr1_reported: Mapped[bool] = mapped_column(Boolean, default=False)  # forward charge: invoice in our GSTR-1
     hold_reason: Mapped[str | None] = mapped_column(Text)
     submitted_on: Mapped[date | None] = mapped_column(Date)
     knowledge_version: Mapped[str] = mapped_column(String(20))
@@ -248,6 +252,7 @@ class BillLine(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     bill_id: Mapped[int] = mapped_column(ForeignKey("bill.id"), index=True)
     kind: Mapped[str] = mapped_column(String(20))  # freight | detention | gst
+    tax_head: Mapped[str | None] = mapped_column(String(5))  # gst lines: cgst | sgst | igst
     description: Mapped[str] = mapped_column(Text)
     quantity: Mapped[float] = mapped_column(Float, default=1)
     rate: Mapped[int] = mapped_column(BigInteger, default=0)

@@ -272,6 +272,8 @@ def build_bill(trip_id: int) -> None:
                              f"{detention.hours:g} h beyond free time but no agreed detention terms: owner decides "
                              "whether to request goodwill", trip.id)
         bill, decision = assemble_bill(session, trip, detention, k, repo.evidence_map(session, trip.id))
+        if decision.owner_note:
+            repo.open_review(session, f"bill:{bill.id}", "gst_option_invalid", decision.owner_note, trip.id)
         transition(session, trip, TripState.BILLED, f"bill {bill.bill_no}")
         if bill.hold_reason:
             bill.status = "held"

@@ -21,6 +21,7 @@ Closed in round 2: G-B3 (annual declaration before the first payment), G-B4 (s.5
 | G-B14b | Carriage by Road Act s.10(2) wording; whether 1–10 truck owners must register as common carriers under the 2011 Rules | carriage.* | unresolved |
 | G-B17 | Rule 46 invoice fields, s.31(3)(f), Circular 178/10/2022 (all from memory) | gst.credit_note, gst.gta.unregistered_documents | background |
 | G-B18 | Whether GST TDS under s.51 applies to RCM GTA supplies to government/PSU payers | gst.tds_s51 | judgement |
+| G-B19 | Place of supply for GTA (IGST Act s.12(8)) and the CGST+SGST / IGST split, entered from memory for the forward-charge bills | gst.gta.place_of_supply | background |
 | G-C1 | Real deduction wording and remittance formats from pilot shippers | D7, D8 | needs pilot data |
 | G-C2 | Fertiliser and FMCG shortage tolerances | SHORTAGE_WITHIN_TOLERANCE | learn per shipper |
 

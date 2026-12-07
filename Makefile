@@ -1,13 +1,14 @@
 # POD-to-Payment. Windows: run the commands after each target by hand, with .venv\Scripts\python.
 PY ?= .venv/bin/python
 
-.PHONY: install data seed test validate sim scorecard api worker dashboard dashboard-build smoke-sie smoke-llm live-read live-trips live-all up down reset
+.PHONY: install data seed test validate sim scorecard scorecard-fcm api worker dashboard dashboard-build smoke-sie smoke-llm live-read live-trips live-all up down reset
 
 install:            ## create the venv and install (needs uv: https://docs.astral.sh/uv/)
 	uv venv .venv && uv pip install --python $(PY) -e ".[dev]"
 
-data:               ## generate the seed world and the 30-trip gold set
+data:               ## generate the seed world, Ramesh's gold set and the forward-charge gold set
 	$(PY) -m data.generate.build
+	$(PY) -m data.generate.build_fcm
 
 seed: data          ## reset the database and load the seed
 	$(PY) scripts/seed_db.py
@@ -23,6 +24,9 @@ sim: data           ## replay all 30 trips through the webhook (uses .env modes)
 
 scorecard: data     ## replay + score against the answer key; writes runs/<ts>/scorecard.md
 	$(PY) -m eval.scorecard
+
+scorecard-fcm: data ## the forward-charge operator (Basava Logistics): CGST/SGST, IGST, TDS on GST, GST withheld
+	$(PY) -m eval.scorecard --gold data/gold_fcm
 
 api:                ## API + built dashboard on :8000
 	$(PY) -m uvicorn podpay.api.main:app --reload --port 8000

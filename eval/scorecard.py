@@ -98,12 +98,15 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                     miss("bill", "no bill created")
                 else:
                     det = sum(line.amount for line in bill.lines if line.kind == "detention")
-                    if bill.total == exp["bill"]["total"] and det == exp["bill"]["detention"]:
+                    heads = {line.tax_head: line.amount for line in bill.lines if line.kind == "gst"}
+                    if (bill.total == exp["bill"]["total"] and det == exp["bill"]["detention"]
+                            and heads == exp["bill"].get("gst", {})):
                         m["bills_correct"] += 1
                         m["detention_claimed_paise"] += det
                     else:
-                        miss("bill", f"total {bill.total} (detention {det}) vs expected {exp['bill']['total']} "
-                                     f"(detention {exp['bill']['detention']})", "verify.detention bracketing")
+                        miss("bill", f"total {bill.total} (detention {det}, GST {heads}) vs expected {exp['bill']['total']} "
+                                     f"(detention {exp['bill']['detention']}, GST {exp['bill'].get('gst', {})})",
+                             "verify.detention bracketing / gst split")
             # --- deductions
             deds = {d.line_ref: d for d in s.scalars(select(Deduction).where(Deduction.trip_id == trip.id)).all()}
             for e in exp["deductions"]:
@@ -247,7 +250,7 @@ def to_markdown(card: dict[str, Any]) -> str:
 
 
 def run(trips: list[str] | None = None, gold: Path = GOLD) -> dict[str, Any]:
-    load_seed(ROOT / "data" / "seed" / "seed.json")
+    load_seed(gold / "seed.json" if (gold / "seed.json").exists() else ROOT / "data" / "seed" / "seed.json")
     replay(trips, approve=True, gold=gold)
     card = score(gold, trips)
     out = get_settings().runs_dir / datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -261,8 +264,9 @@ def run(trips: list[str] | None = None, gold: Path = GOLD) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--trips", nargs="*")
+    parser.add_argument("--gold", type=Path, default=GOLD, help="gold set: data/gold (Ramesh) or data/gold_fcm")
     args = parser.parse_args()
-    card = run(args.trips)
+    card = run(args.trips, gold=args.gold.resolve())
     print(to_markdown(card))
     print(f"written to {card['path']}")
 

@@ -11,6 +11,7 @@ from podpay.domain import clock
 from podpay.domain.enums import TaxMode
 from podpay.knowledge import Knowledge
 from podpay.verify.detention import DetentionResult
+from podpay.verify.gst import split
 from podpay.verify.tds import tax_year
 
 
@@ -57,14 +58,16 @@ def build_bill(session: Session, trip: Trip, detention: DetentionResult | None, 
     today = clock.now().date()
     decision = decide(issues_lr=operator.issues_lr, forward_charge_option=operator.forward_charge_option,
                       recipient_entity=shipper.entity_type, recipient_gstin=shipper.gstin, goods=trip.goods,
-                      freight=subtotal, bill_date=today, k=k)
-    gst = decision.gst_on(subtotal)
-    if gst:
-        lines.append(BillLine(kind="gst", description=f"GST {decision.rate:.0%} ({decision.mode})", quantity=1,
-                              rate=gst, amount=gst, evidence_ids=[]))
+                      freight=subtotal, bill_date=today, k=k, annexure_v_filed_on=operator.annexure_v_filed_on,
+                      annexure_v_fy=operator.annexure_v_fy)
+    place_of_supply, heads = split(decision.rate, subtotal, operator.gstin, shipper.gstin, k) if decision.rate else (None, [])
+    for head, rate, amount in heads:
+        lines.append(BillLine(kind="gst", tax_head=head, description=f"{head.upper()} {rate * 100:g}% ({decision.mode})",
+                              quantity=1, rate=amount, amount=amount, evidence_ids=[]))
+    gst = sum(amount for _, _, amount in heads)
     bill = Bill(trip_id=trip.id, bill_no=next_bill_no(session, operator), bill_date=today, tax_mode=decision.mode,
                 tax_note=decision.note, subtotal=subtotal, gst=gst, total=subtotal + gst, status="draft",
-                knowledge_version=k.version, lines=lines)
+                place_of_supply=place_of_supply, knowledge_version=k.version, lines=lines)
     if decision.flag_owner:
         bill.hold_reason = "GST treatment needs the owner's decision"
     session.add(bill)

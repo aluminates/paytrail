@@ -22,6 +22,7 @@ from sqlalchemy import select
 from data.generate.load import load as load_seed
 from podpay.channel.mock_whatsapp import parse_mock_payload
 from podpay.channel.webhook import ingest
+from podpay.db import repositories as repo
 from podpay.db.models import Message
 from podpay.db.session import session_scope
 from podpay.domain import clock
@@ -61,6 +62,14 @@ def to_payload(trip: str, index: int, event: dict, folder: Path) -> dict:
     return payload
 
 
+def mark_gstr1_reported(lr_no: str) -> None:
+    with session_scope() as s:
+        trip = repo.trip_by_lr(s, lr_no)
+        bill = repo.bill_for_trip(s, trip.id) if trip else None
+        if bill is not None:
+            bill.gstr1_reported = True
+
+
 def owner_approves() -> dict[str, int]:
     k, gw = get_knowledge(), get_gateway()
     cap = int(k.agents["review"]["max_auto_contest_inr"]) * 100
@@ -87,7 +96,10 @@ def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GO
     for trip, event, folder in events:
         clock.set_now(datetime.fromisoformat(event["at"]))
         counters[trip] = counters.get(trip, 0) + 1
-        ingest(parse_mock_payload(to_payload(trip, counters[trip], event, folder)))
+        if event["type"] == "gstr1_reported":  # the clerk ticks the box on the dashboard
+            mark_gstr1_reported(event["lr_no"])
+        else:
+            ingest(parse_mock_payload(to_payload(trip, counters[trip], event, folder)))
         tick()
         totals["events"] += 1
         if approve:

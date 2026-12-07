@@ -21,3 +21,18 @@ def test_gold_scorecard(env):
     assert s["inr_wrongly_contested"] == "₹0"
     assert s["needless_retake_requests"] == 1
     assert [(m["trip"], m["what"]) for m in card["misses"]] == [("T38", "pod")]  # the faint-stamp honest miss
+
+
+def test_gold_forward_charge_scorecard(env):
+    """Basava Logistics (FCM18): CGST+SGST, IGST, TDS on GST, GST withheld before and after GSTR-1."""
+    from data.generate.load import load
+    from eval.scorecard import score
+    from sim.timelapse import replay
+
+    load(env["gold_fcm"] / "seed.json")
+    replay(None, approve=True, gold=env["gold_fcm"])
+    card = score(env["gold_fcm"], None)
+    s = card["summary"]
+    assert s["bills_correct"].startswith("5/5") and s["deductions_correctly_judged"].startswith("7/7")
+    assert s["inr_contested_correctly"] == "₹9,180" and s["inr_wrongly_contested"] == "₹0"
+    assert s["unapproved_sends"] == 0 and card["misses"] == []

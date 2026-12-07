@@ -85,7 +85,7 @@ function Trips() {
 
 function TripDetail({ id }) {
   const [d] = useData(`/trips/${id}`, [id]);
-  const [bills] = useData("/bills", [id]);
+  const [bills, reloadBills] = useData("/bills", [id]);
   if (!d) return null;
   const bill = bills?.find((b) => b.trip_id === id);
   return (
@@ -93,7 +93,9 @@ function TripDetail({ id }) {
       <h3>{d.trip.code} · LR {d.trip.lr_no} · {d.trip.route}</h3>
       {bill && (
         <>
-          <h4>Bill {bill.bill_no} ({bill.tax_mode}) · {inr(bill.total)} · {bill.status} <a href={`/api/bills/${bill.id}/html`} target="_blank">open</a></h4>
+          <h4>Bill {bill.bill_no} ({bill.tax_mode}) · {inr(bill.total)} · {bill.status} <a href={`/api/bills/${bill.id}/html`} target="_blank">open</a>
+            {bill.tax_mode?.startsWith("FCM") && <label className="muted"> · <input type="checkbox" checked={bill.gstr1_reported}
+              onChange={(e) => post(`/bills/${bill.id}/gstr1`, { reported: e.target.checked }).then(reloadBills)} /> reported in GSTR-1</label>}</h4>
           <ul>{bill.lines.map((l, i) => <li key={i}>{l.description}: <b>{inr(l.amount)}</b> {l.evidence_ids.map((e) => <a key={e} href={`/api/evidence/${e}`} target="_blank"> E{e}</a>)}</li>)}</ul>
         </>
       )}
