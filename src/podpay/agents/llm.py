@@ -7,12 +7,16 @@ policy function composes) so the loops, judges and outbox run offline and in CI.
 from __future__ import annotations
 
 import json
+import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from podpay.knowledge import get_knowledge
 from podpay.settings import get_settings
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -32,14 +36,63 @@ class LLMResponse:
         return "\n".join(b.get("text", "") for b in self.content if b.get("type") == "text")
 
 
-class AnthropicLLM:  # pragma: no cover - needs an API key
-    def __init__(self) -> None:
-        import anthropic
+FOUNDRY_SCOPE = "https://ai.azure.com/.default"
+REQUEST_ID_HEADERS = ("request-id", "apim-request-id", "x-request-id")
 
-        s = get_settings()
-        if not s.anthropic_api_key:
-            raise RuntimeError("LLM_MODE=live needs ANTHROPIC_API_KEY")
-        self.client = anthropic.Anthropic(api_key=s.anthropic_api_key)
+
+def build_client(s=None) -> tuple[Any, str]:
+    """(client, description). LLM_PROVIDER=foundry -> AnthropicFoundry (Azure AI Foundry), else Anthropic."""
+    import anthropic
+
+    s = s or get_settings()
+    if s.llm_provider == "foundry":
+        kwargs: dict[str, Any] = {}
+        if s.anthropic_foundry_base_url:
+            kwargs["base_url"] = s.anthropic_foundry_base_url
+        elif s.anthropic_foundry_resource:
+            kwargs["resource"] = s.anthropic_foundry_resource
+        else:
+            raise RuntimeError("LLM_PROVIDER=foundry needs ANTHROPIC_FOUNDRY_RESOURCE or ANTHROPIC_FOUNDRY_BASE_URL")
+        if s.anthropic_foundry_api_key:
+            kwargs["api_key"] = s.anthropic_foundry_api_key
+            auth = "api key"
+        else:
+            try:
+                from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+            except ImportError as error:
+                raise RuntimeError("LLM_PROVIDER=foundry needs ANTHROPIC_FOUNDRY_API_KEY, or the 'azure' extra "
+                                   "(pip install -e \".[azure]\") for Entra ID") from error
+            kwargs["azure_ad_token_provider"] = get_bearer_token_provider(DefaultAzureCredential(), FOUNDRY_SCOPE)
+            auth = "Entra ID"
+        where = kwargs.get("base_url") or kwargs["resource"]
+        return anthropic.AnthropicFoundry(**kwargs), f"foundry ({where}, {auth})"
+    if s.llm_provider != "anthropic":
+        raise RuntimeError(f"LLM_PROVIDER must be anthropic or foundry, not {s.llm_provider!r}")
+    if not s.anthropic_api_key:
+        raise RuntimeError("LLM_MODE=live needs ANTHROPIC_API_KEY (or LLM_PROVIDER=foundry)")
+    return anthropic.Anthropic(api_key=s.anthropic_api_key), "anthropic"
+
+
+def model_name(s=None) -> str:
+    """The Foundry deployment name (CLAUDE_DEPLOYMENT) when set, else the model id in knowledge/agents.yaml."""
+    s = s or get_settings()
+    return s.claude_deployment or str(get_knowledge().agents["model"])
+
+
+def request_ids(error: Exception) -> str:
+    headers = getattr(getattr(error, "response", None), "headers", None) or {}
+    found = [f"{h}={headers[h]}" for h in REQUEST_ID_HEADERS if h in headers]
+    return ", ".join(found) or "no request id"
+
+
+class AnthropicLLM:
+    def __init__(self, client: Any = None) -> None:
+        if client is None:
+            client, self.provider = build_client()
+        else:
+            self.provider = "injected"
+        self.client = client
+        self.model = model_name()
         self.cfg = get_knowledge().agents
 
     def create(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> LLMResponse:
@@ -48,17 +101,20 @@ class AnthropicLLM:  # pragma: no cover - needs an API key
         for attempt in range(3):
             try:
                 response = self.client.messages.create(
-                    model=self.cfg["model"], max_tokens=int(self.cfg["max_tokens"]),
+                    model=self.model, max_tokens=int(self.cfg["max_tokens"]),
                     temperature=float(self.cfg.get("temperature", 0.0)),
                     system=system, tools=tools, messages=messages,
                 )
                 break
-            except (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError):
+            except (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError) as error:
+                log.warning("Claude call failed (%s, attempt %d/3): %s [%s]", self.provider, attempt + 1,
+                            type(error).__name__, request_ids(error))
                 if attempt == 2:
                     raise
-                import time
-
                 time.sleep(2 * (attempt + 1))
+            except anthropic.APIStatusError as error:
+                log.error("Claude call rejected (%s): %s [%s]", self.provider, error, request_ids(error))
+                raise
         content = []
         for block in response.content:
             if block.type == "text":

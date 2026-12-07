@@ -36,7 +36,12 @@ class Settings(BaseSettings):
     sie_timeout_s: float = 600.0  # Serverless cold starts can take minutes
     sie_cache_dir: Path = ROOT / "runs" / ".sie_cache"
     llm_mode: str = "mock"  # mock | live
+    llm_provider: str = "anthropic"  # anthropic | foundry (Claude on Azure AI Foundry)
     anthropic_api_key: str | None = None
+    anthropic_foundry_api_key: str | None = None  # empty -> Entra ID (DefaultAzureCredential, 'azure' extra)
+    anthropic_foundry_resource: str | None = None  # https://<resource>.services.ai.azure.com/anthropic
+    anthropic_foundry_base_url: str | None = None  # instead of the resource name
+    claude_deployment: str | None = None  # Foundry deployment name; overrides knowledge/agents.yaml model
 
     # paths
     knowledge_dir: Path = ROOT / "knowledge"

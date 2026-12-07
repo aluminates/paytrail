@@ -72,14 +72,24 @@ record the result in `MODELS.md`.
 
 ## 3. Connect Claude
 
+Through the Anthropic API:
 ```
+LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...
 ```
+Or through Azure AI Foundry (deploy a Claude model in the Foundry portal first):
+```
+LLM_PROVIDER=foundry
+ANTHROPIC_FOUNDRY_RESOURCE=my-resource      # or ANTHROPIC_FOUNDRY_BASE_URL=https://my-resource.services.ai.azure.com/anthropic
+ANTHROPIC_FOUNDRY_API_KEY=...               # leave empty to use Entra ID: pip install -e ".[azure]" and `az login`
+CLAUDE_DEPLOYMENT=claude-sonnet-5-5         # the deployment name, if it differs from the model id
+```
 ```bash
-make smoke-llm          # one tool call; prints the model served and the tokens used
+make smoke-llm          # prints provider, resource and deployment, then one tool call with tokens used
 ```
 The model id and limits (`max_steps`, `max_revisions`) are in `knowledge/agents.yaml`. The
-default is `claude-sonnet-5-5`.
+default is `claude-sonnet-5-5`; `CLAUDE_DEPLOYMENT` overrides it. Errors log the Foundry
+`request-id` / `apim-request-id` headers for support tickets.
 
 ## 4. Live test runs
 
