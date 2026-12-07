@@ -66,7 +66,8 @@ def main() -> None:
     if getattr(llm, "api", None):
         print(f"api: {llm.api}; reasoning_effort sent: {llm.reasoning_effort or 'not sent (dropped)'}")
     print(f"deployment/model requested: {llm.model}; served: {response.model}; stop: {response.stop_reason}; "
-          f"{seconds:.1f}s; tokens {response.input_tokens} in / {response.output_tokens} out")
+          f"{seconds:.1f}s; tokens {response.input_tokens} in / {response.output_tokens} out "
+          f"({response.reasoning_tokens} reasoning)")
     for use in response.tool_uses:
         print("tool call:", use["name"], use["input"])
     if not response.tool_uses:

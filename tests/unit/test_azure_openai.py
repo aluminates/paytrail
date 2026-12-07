@@ -9,6 +9,19 @@ from types import SimpleNamespace as NS
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def chat_api(monkeypatch, request):
+    """These tests cover the Chat Completions path (api: chat); test_azure_responses.py covers api: responses."""
+    from podpay.knowledge import get_knowledge
+
+    if "env" in request.fixturenames:
+        request.getfixturevalue("env")  # env reloads knowledge: patch the config it loads
+
+    cfg = get_knowledge().agents["providers"]["azure_openai"]
+    monkeypatch.setitem(cfg, "api", "chat")
+    monkeypatch.setitem(cfg, "reasoning_effort", "none")
+
+
 def call(id_: str, name: str, arguments: str) -> NS:
     return NS(id=id_, type="function", function=NS(name=name, arguments=arguments))
 

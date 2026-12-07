@@ -223,14 +223,15 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
   - G-P4: WhatsApp template messages outside the 24-hour window (out of scope).
   - G-P5: Alembic migrations and row-level security on child tables (out of scope).
   - G-P6: **closed** (Form 168 upload → reconciliation → TDS_NOT_IN_168 follow-up).
-- G-B19: place of supply is now rule `gst.place_of_supply.transport` (IGST Act s.12(8), secondary); the CBIC sources could not be fetched (`accessed: null`), so a CA must confirm.
-- **The live LLM is an OpenAI model on Azure** (`LLM_PROVIDER=azure_openai`, gpt-6-luna): `make smoke-llm ARGS=--check` passes
-  offline, but it has been tested with a fake client only. The prompts were written for Claude; expect prompt tuning on the first live run.
+- G-B19: place of supply is rule `gst.place_of_supply.transport`, sourced to the IGST Act s.12(8) text; a CA only confirms the edge cases (not a demo blocker).
+- **The live LLM is an OpenAI model on Azure** (`LLM_PROVIDER=azure_openai`, gpt-6-luna) on the **Responses API**
+  (`providers.azure_openai.api: responses`, `reasoning_effort: low`). First live run 7 Dec: `make smoke-llm` passes and
+  `make live-one` (T20) scores 1/1 deductions, 1/1 follow-up, 0 blocked drafts. Prompts were written for Claude; tune on `make live-trips`.
 - Claude through Azure AI Foundry (`LLM_PROVIDER=foundry`) is wired and checked offline (`--check`, 401/403/404 hints) but not called.
 - HTTPS from this laptop is intercepted by the Netskope proxy (issuer `ca.amadeus.eu.goskope.com`) for both SIE and
   Azure OpenAI: certifi fails, the macOS store passes. Use `TLS_TRUST=system` (`make check-tls` diagnoses; verification is never disabled).
-- A bill version (`<no>-v2`) keeps its number with a suffix so the series has no gap; a CA should confirm this suits GST invoice numbering.
-- Weighbridge slips are stored as evidence but no weighbridge timestamps are extracted into trip events yet.
+- A bill version (`<no>-v2`) keeps its number with a suffix. This matters only for GST tax invoices (the forward-charge operator; Ramesh's RCM bills aren't tax invoices). Kept for the demo; question for the CA in `knowledge/gaps.md` (G-P8).
+- Weighbridge slips are stored as evidence but their date/time isn't extracted as a detention timestamp yet (G-P7): a small task for after the demo recording. Detention already brackets from the gate pass, the driver's message and the POD time.
 - Legal gaps: the Gazette wording of the ITA 2025 sections; no prescribed declaration form; GST on detention unresolved; s.16 interest rate basis (appointed day vs running); the MSMED amendment commencement date.
 
 ## 10. How to run
@@ -274,6 +275,12 @@ run, each counted toward `max_steps`, logged in `agent_run.log` and counted in `
 `max_completion_tokens` comes from `knowledge/agents.yaml` `providers.azure_openai` (16000, cap 32000) and a
 `length` stop without a tool call retries once at double; a deployment that rejects `temperature` is retried
 without it and the drop is logged.
+**API and reasoning** (`knowledge/agents.yaml` `providers.azure_openai`): `api: responses` (default here) sends function tools
+with reasoning through `client.responses.create` (stateless: `store=False`, `include=["reasoning.encrypted_content"]`, the
+returned reasoning items replayed unchanged next to the calls they preceded; never `previous_response_id`). `api: chat` uses
+Chat Completions, where gpt-6-luna allows tools only with `reasoning_effort: none`. Change the effort with one line
+(`none | minimal | low | medium | high`), then `make smoke-llm` (prints api, effort and reasoning tokens) and `make live-one`;
+each call logs `responses usage: in / out (reasoning)`. A deployment that doesn't know the reasoning parameter gets it dropped once (logged).
 `make scorecard` / `make scorecard-fcm` always run in mock mode; live runs use the `live-*` targets.
 
 ## 11. Conventions to keep

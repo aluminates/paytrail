@@ -104,6 +104,10 @@ the key or Entra ID login is wrong.
 **First Azure OpenAI run (gpt-6-luna, the default live setup):** set `LLM_PROVIDER=azure_openai` and the
 `AZURE_OPENAI_*` lines, then `make smoke-llm ARGS=--check` → `make smoke-llm` → `make live-one` (T20, SIE mocked)
 → `make live-trips`.
+The provider uses the Responses API with `reasoning_effort: low` (`knowledge/agents.yaml` → `providers.azure_openai`).
+To change the effort edit that one line (`none | minimal | low | medium | high`) and rerun `make smoke-llm`, which prints
+the api, effort and reasoning tokens. `api: chat` also works, but on gpt-6-luna only with `reasoning_effort: none`
+(Chat Completions refuses function tools with reasoning).
 
 **First Foundry run (Claude):**
 1. In `.env`: `LLM_PROVIDER=foundry`, `ANTHROPIC_FOUNDRY_RESOURCE` (name only) or `ANTHROPIC_FOUNDRY_BASE_URL=https://<resource>.services.ai.azure.com/anthropic`, the key (or `az login`), and `CLAUDE_DEPLOYMENT=<your deployment name>`.
@@ -244,7 +248,7 @@ production. This system gives no tax or legal advice: the owner decides.
 
 ## Draft: known gaps and TODO
 
-- Live SIE and the live LLM are untested against real keys (call shapes match the SDKs and the cookbook). The live setup is an OpenAI model on Azure (`LLM_PROVIDER=azure_openai`, gpt-6-luna); Claude on Azure AI Foundry is also wired. Both pass `make smoke-llm ARGS=--check` offline.
+- The live LLM (an OpenAI model on Azure, `LLM_PROVIDER=azure_openai`, gpt-6-luna, Responses API) passes `make smoke-llm` and `make live-one`; live SIE is not yet run (call shapes match the SDK and the cookbook). Claude on Azure AI Foundry is wired but not called.
 - The remittance parser knows one SAP-like layout. Real payers vary, so unknown layouts go to the clerk.
 - Kannada handwriting OCR is unverified: no SIE OCR model lists Kannada. Kannada POD remarks are translated by MADLAD before they are classified; live quality is unmeasured.
 - The honest miss (T38): a faint, smudged stamp the detector scores below the threshold gets a needless retake request.

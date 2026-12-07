@@ -32,6 +32,7 @@ class LLMResponse:
     events: list[dict[str, Any]] = field(default_factory=list)  # provider notes for agent_run.log
     malformed_tool_calls: int = 0
     repairs: int = 0  # extra model calls to repair malformed tool calls (count toward max_steps)
+    reasoning_tokens: int = 0  # part of output_tokens (OpenAI reasoning models)
 
     @property
     def tool_uses(self) -> list[dict[str, Any]]:
@@ -337,23 +338,30 @@ class AzureOpenAILLM:
             raise RuntimeError(f"knowledge/agents.yaml providers.azure_openai.api must be chat or responses, not {self.api!r}")
         self.reasoning_effort = default_reasoning_effort(self.api, limits.get("reasoning_effort"))
         self.send_temperature = True
+        self.turns: dict[str, list[dict[str, Any]]] = {}  # responses: each assistant turn's items as returned
         self.repairs_used = 0
         self._events: list[dict[str, Any]] = []
 
     def _call(self, **kwargs: Any) -> Any:
         import openai
 
+        create = self.client.responses.create if self.api == "responses" else self.client.chat.completions.create
+        param = "reasoning" if self.api == "responses" else "reasoning_effort"
         for attempt in range(3):
             try:
                 if self.send_temperature:
                     kwargs["temperature"] = float(self.cfg.get("temperature", 0.0))
                 else:
                     kwargs.pop("temperature", None)
-                if self.reasoning_effort:
+                if self.reasoning_effort and self.api == "responses":
+                    kwargs["reasoning"] = {"effort": self.reasoning_effort}
+                    kwargs["include"] = ["reasoning.encrypted_content"]  # stateless: reasoning comes back to us
+                elif self.reasoning_effort:
                     kwargs["reasoning_effort"] = self.reasoning_effort
                 else:
-                    kwargs.pop("reasoning_effort", None)
-                return self.client.chat.completions.create(**kwargs)
+                    for key in ("reasoning", "reasoning_effort", "include"):
+                        kwargs.pop(key, None)
+                return create(**kwargs)
             except (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError) as error:
                 log.warning("OpenAI call failed (%s, attempt %d/3): %s [%s]", self.provider, attempt + 1,
                             type(error).__name__, request_ids(error))
@@ -361,8 +369,8 @@ class AzureOpenAILLM:
                     raise
                 time.sleep(2 * (attempt + 1))
             except openai.BadRequestError as error:
-                if self.reasoning_effort and rejects_parameter(str(error), "reasoning_effort"):
-                    log.warning("deployment %s does not accept reasoning_effort=%s; retrying without it [%s]", self.model,
+                if self.reasoning_effort and rejects_parameter(str(error), param):
+                    log.warning("deployment %s does not accept %s=%s; retrying without it [%s]", self.model, param,
                                 self.reasoning_effort, request_ids(error))
                     self._events.append({"provider": "reasoning_effort_dropped", "deployment": self.model,
                                          "reasoning_effort": self.reasoning_effort})
@@ -390,6 +398,8 @@ class AzureOpenAILLM:
         raise RuntimeError("unreachable")
 
     def create(self, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> LLMResponse:
+        if self.api == "responses":
+            return create_responses(self, system, tools, messages)
         forced = forced_tool(messages, tools)
         limit = self.max_tokens
         kwargs: dict[str, Any] = {"model": self.model, "messages": to_openai_messages(system, messages),
@@ -463,6 +473,164 @@ def _repair_messages(message: Any, bad: list[tuple[Any, str]]) -> list[dict[str,
             text = "[error] not run: another call in this turn had invalid arguments; repeat it"
         out.append({"role": "tool", "tool_call_id": c.id, "content": text})
     return out
+
+
+def to_responses_tools(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # strict defaults to true on the Responses API and needs closed schemas; ours are checked by the judge instead
+    return [{"type": "function", "name": t["name"], "description": t.get("description", ""),
+             "parameters": t["input_schema"], "strict": False} for t in specs]
+
+
+def _turn_key(blocks: list[dict[str, Any]]) -> str:
+    """An assistant turn is known by its first tool call id (or its text when it called no tool)."""
+    first = next((b["id"] for b in blocks if b.get("type") == "tool_use"), None)
+    return f"call:{first}" if first else "text:" + _text(blocks)
+
+
+def _plain(item: Any) -> Any:
+    if hasattr(item, "model_dump"):
+        return item.model_dump(exclude_none=True)
+    if isinstance(item, dict):
+        return {k: _plain(v) for k, v in item.items()}
+    if isinstance(item, (list, tuple)):
+        return [_plain(v) for v in item]
+    if hasattr(item, "__dict__"):
+        return {k: _plain(v) for k, v in vars(item).items() if v is not None}
+    return item
+
+
+def _output_text(item: dict[str, Any]) -> str:
+    return "".join(c.get("text", "") for c in item.get("content") or [] if c.get("type") == "output_text")
+
+
+def _replay(item: dict[str, Any]) -> dict[str, Any] | None:
+    """An output item as the next request's input. Reasoning items go back unchanged (with encrypted_content);
+    messages and calls go back without their server ids, which store=False never keeps."""
+    kind = item.get("type")
+    if kind == "reasoning":
+        return item
+    if kind == "function_call":
+        return {"type": "function_call", "call_id": item["call_id"], "name": item["name"],
+                "arguments": item.get("arguments") or ""}
+    if kind == "message" and _output_text(item):
+        return {"type": "message", "role": "assistant", "content": _output_text(item)}
+    return None
+
+
+def to_responses_input(messages: list[dict[str, Any]],
+                       turns: dict[str, list[dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
+    """Our Anthropic-shaped history -> Responses input items. An assistant turn this provider produced is
+    replayed from `turns` (reasoning items in their original order); otherwise it is rebuilt from our blocks."""
+    turns = turns or {}
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        content = m.get("content")
+        if m["role"] == "assistant":
+            blocks = content if isinstance(content, list) else [{"type": "text", "text": content or ""}]
+            stored = turns.get(_turn_key(blocks))
+            if stored is not None:
+                out.extend(stored)
+                continue
+            text = _text(blocks)
+            if text:
+                out.append({"type": "message", "role": "assistant", "content": text})
+            out += [{"type": "function_call", "call_id": b["id"], "name": b["name"],
+                     "arguments": json.dumps(b.get("input") or {}, ensure_ascii=False)}
+                    for b in blocks if b.get("type") == "tool_use"]
+            continue
+        if isinstance(content, str):
+            out.append({"type": "message", "role": "user", "content": content})
+            continue
+        for b in content or []:
+            if b.get("type") == "tool_result":
+                text = _text(b.get("content"))
+                out.append({"type": "function_call_output", "call_id": b["tool_use_id"],
+                            "output": f"[error] {text}" if b.get("is_error") else text})
+        text = _text(content)
+        if text:
+            out.append({"type": "message", "role": "user", "content": text})
+    return out
+
+
+def create_responses(self: AzureOpenAILLM, system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> LLMResponse:
+    """The Responses API, stateless (store=False, no previous_response_id): reasoning items come back encrypted
+    and are replayed with the function calls they preceded, so multi-turn tool use keeps its reasoning."""
+    forced = forced_tool(messages, tools)
+    limit = self.max_tokens
+    kwargs: dict[str, Any] = {"model": self.model, "instructions": system,
+                              "input": to_responses_input(messages, self.turns), "tools": to_responses_tools(tools),
+                              "max_output_tokens": limit, "store": False,
+                              "tool_choice": {"type": "function", "name": forced} if forced else "auto"}
+    self._events = []
+    tokens_in = tokens_out = reasoning = malformed = repairs = 0
+    length_retried = False
+    while True:
+        response = self._call(**kwargs)
+        usage = getattr(response, "usage", None)
+        tokens_in += getattr(usage, "input_tokens", 0) or 0
+        tokens_out += getattr(usage, "output_tokens", 0) or 0
+        reasoning += getattr(getattr(usage, "output_tokens_details", None), "reasoning_tokens", 0) or 0
+        items = [_plain(i) for i in getattr(response, "output", None) or []]
+        replay = [r for r in map(_replay, items) if r is not None]
+        content: list[dict[str, Any]] = []
+        bad: list[tuple[dict[str, Any], str]] = []
+        for item in items:
+            if item.get("type") == "message" and _output_text(item):
+                content.append({"type": "text", "text": _output_text(item)})
+            elif item.get("type") == "function_call":
+                try:
+                    args = json.loads(item.get("arguments") or "{}")
+                    if not isinstance(args, dict):
+                        raise ValueError("arguments must be a JSON object")
+                    content.append({"type": "tool_use", "id": item["call_id"], "name": item["name"], "input": args})
+                except ValueError as error:
+                    bad.append((item, str(error)))
+        if bad:
+            malformed += len(bad)
+            repairing = self.repairs_used < MAX_REPAIRS_PER_RUN
+            for item, why in bad:
+                self._events.append({"provider": "malformed_tool_call", "attempt": self.repairs_used + 1,
+                                     "tool": item["name"], "error": why[:120],
+                                     "action": "repair" if repairing else "dropped (repair cap reached)"})
+            if repairing:
+                self.repairs_used += 1
+                repairs += 1
+                why_by_call = {item["call_id"]: why for item, why in bad}
+                answers = [{"type": "function_call_output", "call_id": r["call_id"], "output": (
+                    f"[error] arguments were not valid JSON ({why_by_call[r['call_id']]}); "
+                    f"call {r['name']} again with a JSON object" if r["call_id"] in why_by_call
+                    else "[error] not run: another call in this turn had invalid arguments; repeat it")}
+                    for r in replay if r["type"] == "function_call"]
+                kwargs["input"] = kwargs["input"] + replay + answers
+                continue
+            content = [b for b in content if b["type"] == "text"]  # cap reached: no tool call, the loop nudges
+        uses = any(b["type"] == "tool_use" for b in content)
+        incomplete = getattr(response, "status", "completed") == "incomplete"
+        reason = getattr(getattr(response, "incomplete_details", None), "reason", None)
+        if not uses and incomplete and reason == "max_output_tokens" and not length_retried:
+            bigger = min(limit * 2, self.max_tokens_cap)
+            if bigger > limit:
+                self._events.append({"provider": "length_retry", "max_output_tokens": [limit, bigger]})
+                log.warning("deployment %s hit max_output_tokens=%d with no tool call; retrying with %d",
+                            self.model, limit, bigger)
+                limit, length_retried = bigger, True
+                kwargs["max_output_tokens"] = bigger
+                continue
+        if uses:
+            stop = "tool_use"
+        elif incomplete:
+            stop = "refusal" if reason == "content_filter" else "max_tokens"
+        else:
+            stop = "end_turn"
+        content = content or [{"type": "text", "text": ""}]
+        kept = {b["id"] for b in content if b["type"] == "tool_use"}
+        self.turns[_turn_key(content)] = [r for r in replay if r["type"] != "function_call" or r["call_id"] in kept]
+        log.info("responses usage (%s, effort %s): %d in / %d out (%d reasoning)", self.model, self.reasoning_effort,
+                 tokens_in, tokens_out, reasoning)
+        return LLMResponse(content=content, stop_reason=stop, input_tokens=tokens_in, output_tokens=tokens_out,
+                           model=getattr(response, "model", "") or self.model, events=list(self._events),
+                           malformed_tool_calls=malformed, repairs=repairs, reasoning_tokens=reasoning)
+
 
 
 def make_llm() -> Any:
