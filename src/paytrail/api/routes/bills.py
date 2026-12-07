@@ -7,14 +7,27 @@ from sqlalchemy import select
 
 from paytrail.billing.bill import contract_for
 from paytrail.billing.render import bill_html
-from paytrail.db.models import Bill, Operator, Shipper, Trip
+from paytrail.db.models import Bill, Evidence, Message, Operator, Shipper, Trip
 from paytrail.db.session import session_scope
+from paytrail.knowledge import get_knowledge
 
 router = APIRouter(tags=["bills"])
 
 
-def _bill(b: Bill) -> dict:
-    return {"id": b.id, "bill_no": b.bill_no, "trip_id": b.trip_id, "date": b.bill_date, "tax_mode": b.tax_mode,
+def _bill(b: Bill, s=None) -> dict:
+    extra = {}
+    if s is not None:
+        trip = s.get(Trip, b.trip_id)
+        msg = s.scalars(select(Message).where(Message.trip_id == b.trip_id, Message.loop == "bill")
+                        .order_by(Message.id.desc())).first()
+        extra = {"trip": trip.code, "lr_no": trip.lr_no, "shipper": s.get(Shipper, trip.shipper_id).name,
+                 "message_state": msg.state if msg else None, "message_id": msg.id if msg else None,
+                 "attachments": [{"id": e.id, "label": get_knowledge().labels["documents"].get((e.data or {}).get("role"),
+                                                                                         (e.data or {}).get("role")),
+                                  "media_url": f"/api/media/{e.media_sha256}" if e.media_sha256 else None}
+                                 for e in (s.get(Evidence, a) for a in (msg.attachments if msg else [])) if e],
+                 "reasons": (msg.facts or {}).get("_tailoring", []) if msg else []}
+    return {**extra,"id": b.id, "bill_no": b.bill_no, "trip_id": b.trip_id, "date": b.bill_date, "tax_mode": b.tax_mode,
             "subtotal": b.subtotal, "gst": b.gst, "total": b.total, "status": b.status, "hold_reason": b.hold_reason,
             "place_of_supply": b.place_of_supply, "gstr1_reported": b.gstr1_reported,
             "lines": [{"kind": line.kind, "tax_head": line.tax_head, "description": line.description, "amount": line.amount,
@@ -24,7 +37,7 @@ def _bill(b: Bill) -> dict:
 @router.get("/bills")
 def list_bills() -> list[dict]:
     with session_scope() as s:
-        return [_bill(b) for b in s.scalars(select(Bill).order_by(Bill.id)).all()]
+        return [_bill(b, s) for b in s.scalars(select(Bill).order_by(Bill.id)).all()]
 
 
 class Gstr1(BaseModel):

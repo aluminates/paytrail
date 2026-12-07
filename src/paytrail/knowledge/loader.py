@@ -32,6 +32,7 @@ class Knowledge:
     models: dict[str, Any] = field(default_factory=dict)
     agents: dict[str, Any] = field(default_factory=dict)
     sources: dict[str, Any] = field(default_factory=dict)
+    labels: dict[str, Any] = field(default_factory=dict)  # plain words for the owner's dashboard
     version: str = ""
 
     # --- rules -------------------------------------------------------------------------------
@@ -111,6 +112,7 @@ def load_knowledge(root: Path) -> Knowledge:
     k.models = yaml.safe_load((root / "sie_models.yaml").read_text(encoding="utf-8"))
     k.agents = yaml.safe_load((root / "agents.yaml").read_text(encoding="utf-8"))
     k.sources = yaml.safe_load((root / "sources.yaml").read_text(encoding="utf-8"))["sources"]
+    k.labels = yaml.safe_load((root / "labels.yaml").read_text(encoding="utf-8"))
     k.version = _hash_dir(root)
     return k
 

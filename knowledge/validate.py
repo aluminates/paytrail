@@ -103,6 +103,12 @@ def main() -> int:
         if not spec.get("reason"):
             errors.append(f"bill_packet:{name} has no reason")
 
+    # every tag has a plain-language label for the owner's dashboard
+    labels = load(ROOT / "labels.yaml")
+    for tag in playbook["tags"]:
+        if tag not in labels["tags"]:
+            errors.append(f"labels.yaml: no plain label for tag {tag}")
+
     # format self-tests from documents.yaml
     g = rules_by_file["documents.yaml"]["rules"]["doc.gstin"]
     for ok in g["checksum"]["test_pass"]:

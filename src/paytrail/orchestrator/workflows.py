@@ -197,7 +197,8 @@ def _document(session, msg: InboundMessage, data: bytes, k, gw, role: str, mime:
         repo.open_review(session, f"document:{doc.id}", "low_confidence",
                          f"photo could not be read reliably ({result.ocr_confidence:.2f}): {'; '.join(result.problems)[:300]}",
                          msg.trip_id)
-        if msg.trip_id and result.doc_type in (DocType.UNKNOWN, DocType.POD):
+        if msg.trip_id and result.doc_type in (DocType.UNKNOWN, DocType.POD) \
+                and repo.bill_for_trip(session, msg.trip_id) is None:  # a billed trip isn't reopened by a stray photo
             transition(session, session.get(Trip, msg.trip_id), TripState.REVIEW, "unreadable photo")
         return
     if not msg.trip_id:

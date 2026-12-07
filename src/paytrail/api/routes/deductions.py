@@ -4,7 +4,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from paytrail.db.models import Case, CheckResult, ComplianceDoc, Deduction, Message, ReviewItem
+from paytrail.api.routes.workspace import deduction_sentence, review_text, tag_label
+from paytrail.db.models import Case, CheckResult, ComplianceDoc, Deduction, Message, ReviewItem, Shipper, Trip
 from paytrail.db.session import session_scope
 from paytrail.knowledge import get_knowledge
 from paytrail.verify import draft_check
@@ -36,7 +37,10 @@ def list_deductions() -> list[dict]:
                         "tag": d.tag, "confidence": d.tag_confidence, "allowed": d.allowed, "verdict": d.verdict,
                         "contest_amount": d.contest_amount, "rule_ids": d.rule_ids,
                         "family": k.tag(d.tag).get("family") if d.tag else None, "reply_line": reply,
-                        "reply_state": reply_state,
+                        "reply_state": reply_state, "label": tag_label(d.tag), "sentence": deduction_sentence(d),
+                        "family_label": k.labels["families"].get(k.tag(d.tag).get("family") if d.tag else "unclassified", ""),
+                        "trip": s.get(Trip, d.trip_id).code if d.trip_id else None,
+                        "lr_no": s.get(Trip, d.trip_id).lr_no if d.trip_id else None,
                         "checks": [{"rule_id": c.rule_id, "outcome": c.outcome, "detail": c.detail} for c in checks]})
         return out
 
@@ -67,8 +71,12 @@ def list_cases() -> list[dict]:
         out = []
         for c in s.scalars(select(Case).order_by(Case.id)).all():
             closing = next((h for h in reversed(c.history or []) if h.get("event", "").startswith("closed")), None)
+            trip = s.get(Trip, c.trip_id) if c.trip_id else None
             out.append({"id": c.id, "trip_id": c.trip_id, "stage": c.stage, "status": c.status, "amount": c.amount,
-                        "closing": closing, "history": c.history})
+                        "closing": closing, "history": c.history, "trip": trip.code if trip else None,
+                        "lr_no": trip.lr_no if trip else None, "shipper": s.get(Shipper, c.shipper_id).name,
+                        "stage_label": get_knowledge().labels["case_stages"].get(c.stage, c.stage),
+                        "lines": [deduction_sentence(d) for d in (s.get(Deduction, i) for i in c.deduction_ids or []) if d]})
         return out
 
 
@@ -99,7 +107,7 @@ def close(case_id: int, body: CloseCase) -> dict:
 def list_reviews() -> list[dict]:
     with session_scope() as s:
         return [{"id": r.id, "subject": r.subject, "reason": r.reason, "detail": r.detail, "trip_id": r.trip_id,
-                 "status": r.status} for r in s.scalars(select(ReviewItem).order_by(ReviewItem.id.desc())).all()]
+                 "status": r.status, "text": review_text(r)} for r in s.scalars(select(ReviewItem).order_by(ReviewItem.id.desc())).all()]
 
 
 @router.get("/form168")

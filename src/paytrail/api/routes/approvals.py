@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from paytrail.db.models import Message
+from paytrail.db.models import Message, Trip
 from paytrail.db.session import session_scope
 from paytrail.knowledge import get_knowledge
 from paytrail.orchestrator.jobs import dispatch
@@ -20,8 +20,12 @@ class Decision(BaseModel):
     edited_template: str | None = None
 
 
-def _msg(m: Message) -> dict:
-    return {"id": m.id, "audience": m.audience, "to": m.to, "language": m.language, "loop": m.loop, "state": m.state,
+def _msg(m: Message, s=None) -> dict:
+    extra = {"purpose": get_knowledge().labels["loops"].get(m.loop, m.loop)}
+    if s is not None and m.trip_id:
+        t = s.get(Trip, m.trip_id)
+        extra.update(trip=t.code, lr_no=t.lr_no, route=t.route)
+    return {**extra,"id": m.id, "audience": m.audience, "to": m.to, "language": m.language, "loop": m.loop, "state": m.state,
             "text": m.text, "gloss_en": m.gloss_en, "template": m.template, "problems": m.problems,
             "attachments": m.attachments, "tailoring": (m.facts or {}).get("_tailoring", []), "max_amount": m.max_amount,
             "evidence_opened": m.evidence_opened, "guard_warning": m.guard_warning, "guard_warning_ack": m.guard_warning_ack,
@@ -34,7 +38,7 @@ def list_messages(state: str | None = None) -> list[dict]:
         q = select(Message).where(Message.direction == "out").order_by(Message.id.desc())
         if state:
             q = q.where(Message.state == state)
-        return [_msg(m) for m in s.scalars(q).all()]
+        return [_msg(m, s) for m in s.scalars(q).all()]
 
 
 @router.post("/messages/{message_id}/open-evidence")

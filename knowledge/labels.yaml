@@ -1,0 +1,154 @@
+# Plain words for the owner's dashboard. Internal ids (tags, reasons, states) stay in the data and show
+# only on hover or in the trip detail. {amount} is filled by the API with the computed amount (₹).
+
+tags:
+  TDS_EXEMPT_DECLARED: Wrong TDS deducted (you gave the exemption declaration)
+  TDS_WRONG_RATE: TDS deducted at the wrong rate
+  TDS_ON_GST: TDS deducted on the GST as well
+  TDS_BELOW_THRESHOLD: TDS deducted below the limit
+  TDS_VALID: TDS deducted correctly
+  TDS_NOT_IN_168: TDS not showing in your Form 168
+  GST_WITHHELD_PENDING_FILING: GST held back until they see the invoice
+  GST_BILLED_BUT_RCM: GST refused (they say reverse charge)
+  GST_RATE_DISPUTE: GST rate disputed
+  SHORTAGE_POD_CLEAN: Shortage cut although the POD is clean
+  SHORTAGE_POD_REMARK: Shortage noted on the POD
+  SHORTAGE_WITHIN_TOLERANCE: Weight shortage within the allowed limit
+  DAMAGE_DEDUCTION: Cut for damaged goods
+  LATE_DELIVERY_PENALTY: Late delivery penalty
+  POD_LATE_SUBMISSION: Penalty for a late POD
+  DETENTION_DISALLOWED: Detention (waiting charge) not paid
+  UNAGREED_CHARGE: Charge you never agreed to
+  RATE_DIFFERENCE: Paid at a lower freight rate
+  ADVANCE_ADJUSTMENT: Advance adjusted
+  SMALL_DIFFERENCE: Small difference
+  UNEXPLAINED: Cut with no clear reason
+  HAMALI_UNLOADING: Unloading labour (hamali) cut
+  POD_LOST_ORIGINAL: Held for the original POD
+  INSURANCE_CLAIM_RECOVERY: Insurance claim recovered
+  NON_PLACEMENT_PENALTY: Penalty for truck not placed
+  OVERLOAD_PENALTY: Overloading penalty
+  GPS_NONCOMPLIANCE_PENALTY: GPS penalty
+  EWB_EXPIRY_FINE: E-way bill expiry fine
+  CHALLAN_TOLL_RECOVERY: Challan or toll recovered
+  BROKER_COMMISSION: Broker commission cut
+  PAYMENT_CHARGES: Bank or NEFT charges
+  CROSS_LR_ADJUSTMENT: Adjusted against another LR
+  DUPLICATE_PAYMENT_RECOVERY: Recovered as a "duplicate" payment
+  MSMED_INTEREST_OMITTED: Paid late without MSME interest
+
+families:
+  tds: TDS (income tax)
+  gst: GST
+  shortage: Shortage or damage
+  time: Delays and penalties
+  charges: Charges and rates
+  documents: Documents
+  misc: Bank charges and adjustments
+  receivable: Money owed to you
+  unclassified: Not yet classified
+
+verdicts:
+  contest: "we're asking for {amount} back"
+  partial: "we're asking for {amount} back (part of it is fair)"
+  accept: fair, accepted
+  follow_up: "following up for {amount}"
+  review: needs your decision
+
+trip_stages:
+  booked: In transit
+  loading: In transit
+  in_transit: In transit
+  reached: Delivered
+  unloading: Delivered
+  delivered: Delivered
+  pod_retake: POD retake
+  pod_verified: Delivered
+  billed: Billed
+  submitted: Billed
+  paid: Paid
+  short_paid: Short-paid
+  disputed: Disputed
+  review: Needs review
+  closed: Paid
+
+case_stages:
+  new: Opened
+  polite_nudge: Polite reminder
+  statement_of_account: Statement of account
+  dispute_packet: Dispute sent with evidence
+  s16_interest_notice: MSME interest notice
+  odr_filing: Ready for MSME ODR (your call)
+
+review_reasons:
+  lr_mismatch: The POD shows a different LR number. Check the photo.
+  low_confidence: A photo could not be read clearly. Check the fields.
+  document_mismatch: The LR, e-way bill and invoice don't agree. Check them.
+  detention_goodwill: The truck waited long, but there are no agreed detention terms. Ask for goodwill?
+  deduction_review: A deduction needs your decision.
+  bill_held: The bill is on hold.
+  gst_option_invalid: The GST option on file looks invalid.
+  pod_escalation: The POD still fails after retakes. Call the receiver.
+  driver_problem: The driver reported a problem.
+  agent_failed: The assistant couldn't finish a draft. Please write it.
+  interest_not_claimable: MSME interest can't be claimed here.
+  remittance_unparsed: A payment advice couldn't be read.
+  reply_without_case: A shipper replied but no open case matched.
+  unsafe_inbound: A message looked unsafe. Read it before replying.
+  unknown_sender: A message came from an unknown number.
+  no_trip: A message couldn't be linked to a trip.
+  owner_check: Please check this.
+  escalation: Escalated to you.
+  default: Needs your look.
+
+documents:
+  lr_image: LR (bilty)
+  ewb_image: E-way bill
+  invoice_image: Invoice
+  pod_image: POD
+  gate_pass_image: Gate pass
+  weighbridge_image: Weighbridge slip
+  remittance_image: Payment advice
+  declaration_image: TDS declaration
+  form_168: Form 168
+  timestamp_sheet: Detention timestamp sheet
+  interest_statement: Interest statement
+
+loops:
+  pod_gate: POD retake request to the driver
+  bill: Bill to the shipper
+  packet: Bill to the shipper
+  deduction: Reply about the deductions
+  followup: Follow-up with the shipper
+  reply: Reply to the shipper
+
+# Recent-activity steps (trip state changes; "submitted" adds the shipper's name)
+steps:
+  in_transit: Dispatched
+  reached: Reached
+  unloading: Unloading
+  delivered: POD received
+  pod_retake: POD retake requested
+  pod_verified: POD verified
+  billed: Bill generated
+  submitted: Sent to {shipper}
+  paid: Paid
+  short_paid: Short-paid
+  disputed: Dispute opened
+  review: Sent to you for review
+  closed: Closed
+
+# Why a deduction needs the owner's check (verdicts.needs_owner)
+owner_check_why:
+  high_value: a large amount, so open the evidence before the reply goes out
+  playbook_owner_review: this kind of deduction always needs your OK
+  judgement: the law here is a judgement call
+
+# How a shipper's reply reads (read/decide.py reply classes)
+reply_classes:
+  accepted: agreed to pay
+  partial: offered part of it
+  disputed: disagreed
+  promised_date: promised a payment date
+  asks_document: asked for a document
+  other: replied

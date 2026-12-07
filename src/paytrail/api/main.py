@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from paytrail.api.routes import approvals, bills, deductions, evidence, scorecard, trips, webhook
+from paytrail.api.routes import approvals, bills, deductions, evidence, scorecard, trips, webhook, workspace
 from paytrail.db import init_db
 from paytrail.observability.logging import setup_logging
 from paytrail.settings import ROOT
@@ -23,7 +23,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Paytrail", version="0.1.0")
     app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
     app.include_router(webhook.router)
-    for module in (trips, bills, deductions, approvals, evidence, scorecard):
+    for module in (workspace, trips, bills, deductions, approvals, evidence, scorecard):
         app.include_router(module.router, prefix="/api")
 
     @app.get("/healthz")

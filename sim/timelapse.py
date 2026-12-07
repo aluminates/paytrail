@@ -83,9 +83,34 @@ def owner_claims_interest(lr_no: str) -> None:
     claim_interest(bill_id=bill_id)
 
 
-def owner_approves(until: datetime | None = None, review_minutes: int = REVIEW_MINUTES) -> dict[str, int]:
-    """Approve every waiting draft that is at least review_minutes old at `until` (None: all of them).
-    The clock is set to the moment the owner looks, so sent_at is realistic."""
+def demo_loop(gold: Path, code: str) -> str:
+    """The draft a held demo trip stops at: the deduction reply, else the POD retake, else the bill."""
+    import yaml
+
+    exp = yaml.safe_load((gold / "trips" / code / "expected.yaml").read_text(encoding="utf-8"))
+    if [d for d in exp.get("deductions") or [] if d.get("tag") != "MSMED_INTEREST_OMITTED"]:
+        return "deduction"
+    if exp.get("fault") in ("pod_missing_stamp", "faint_stamp"):
+        return "pod_gate"
+    return "bill"
+
+
+def _held(s, hold: dict[str, str]) -> set[int]:
+    """Ids of waiting drafts the persona must leave for the person giving the demo."""
+    if not hold:
+        return set()
+    from paytrail.db.models import Trip
+
+    codes = {t.id: t.code for t in s.scalars(select(Trip).where(Trip.code.in_(list(hold)))).all()}
+    return {m.id for m in s.scalars(select(Message).where(Message.state == MessageState.AWAITING_APPROVAL,
+                                                       Message.trip_id.in_(list(codes)))).all()
+            if hold.get(codes[m.trip_id]) == m.loop}
+
+
+def owner_approves(until: datetime | None = None, review_minutes: int = REVIEW_MINUTES,
+                   hold: dict[str, str] | None = None) -> dict[str, int]:
+    """Approve every waiting draft that is at least review_minutes old at `until` (None: all of them),
+    except the held demo drafts. The clock is set to the moment the owner looks, so sent_at is realistic."""
     k, gw = get_knowledge(), get_gateway()
     cap = int(k.agents["review"]["max_auto_contest_inr"]) * 100
     wait = timedelta(minutes=review_minutes)
@@ -94,7 +119,10 @@ def owner_approves(until: datetime | None = None, review_minutes: int = REVIEW_M
         waiting = s.scalars(select(Message).where(Message.direction == "out",
                                                   Message.state == MessageState.AWAITING_APPROVAL)
                             .order_by(Message.created_at, Message.id)).all()
+        held = _held(s, hold or {})
         for m in waiting:
+            if m.id in held:
+                continue
             looks_at = clock.aware(m.created_at) + wait
             if until is not None and looks_at > until:
                 continue
@@ -114,17 +142,30 @@ def owner_approves(until: datetime | None = None, review_minutes: int = REVIEW_M
 
 
 def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GOLD, verbose: bool = False,
-           review_minutes: int = REVIEW_MINUTES) -> dict:
+           review_minutes: int = REVIEW_MINUTES, hold: list[str] | None = None) -> dict:
+    """hold: demo trips (e.g. T11 T16 T20 T35, or T20:bill). Each replays until its demo draft waits for
+    approval; that draft stays waiting and the trip's later events are not replayed."""
     events = load_events(gold, trips)
+    held = {h.split(":")[0]: (h.split(":")[1] if ":" in h else demo_loop(gold, h)) for h in hold or []}
+    stopped: set[str] = set()
     totals = {"events": 0, "approved": 0, "opened_evidence_first": 0, "acknowledged_warning": 0, "refused": 0}
     counters: dict[str, int] = {}
 
     def approvals(until: datetime | None) -> None:
         if approve:
-            for key, value in owner_approves(until, review_minutes).items():
+            for key, value in owner_approves(until, review_minutes, held).items():
                 totals[key] += value
 
+    def check_stops() -> None:
+        with session_scope() as s:
+            from paytrail.db.models import Trip
+
+            for m_id in _held(s, held):
+                stopped.add(s.get(Trip, s.get(Message, m_id).trip_id).code)
+
     for trip, event, folder in events:
+        if trip in stopped:
+            continue
         at = datetime.fromisoformat(event["at"])
         approvals(at)
         clock.set_now(at)
@@ -137,6 +178,8 @@ def replay(trips: list[str] | None = None, approve: bool = True, gold: Path = GO
             ingest(parse_mock_payload(to_payload(trip, counters[trip], event, folder)))
         tick()
         totals["events"] += 1
+        if held:
+            check_stops()
         if verbose:
             print(f"{event['at']}  {trip}  {event['type']:5}  {event.get('file') or event.get('text', '')[:50]}")
     approvals(None)
@@ -149,12 +192,13 @@ def main() -> None:
     parser.add_argument("--trips", nargs="*")
     parser.add_argument("--no-approve", action="store_true")
     parser.add_argument("--no-reset", action="store_true")
+    parser.add_argument("--hold", nargs="*", default=[], help="demo trips whose demo draft stays waiting (T11 T16 T20:bill)")
     parser.add_argument("--review-minutes", type=int, default=REVIEW_MINUTES, help="how long a draft waits for the owner")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
     if not args.no_reset:
         print(load_seed(ROOT / "data" / "seed" / "seed.json"))
-    print(replay(args.trips, approve=not args.no_approve, verbose=args.verbose, review_minutes=args.review_minutes))
+    print(replay(args.trips, approve=not args.no_approve, verbose=args.verbose, review_minutes=args.review_minutes, hold=args.hold))
 
 
 if __name__ == "__main__":

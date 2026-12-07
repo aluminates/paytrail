@@ -6,6 +6,7 @@ from sqlalchemy import select
 from paytrail.db import repositories as repo
 from paytrail.db.models import CheckResult, Evidence, ReviewItem, Shipper, Trip, TripEvent
 from paytrail.db.session import session_scope
+from paytrail.api.routes.workspace import field_sources
 
 router = APIRouter(tags=["trips"])
 
@@ -41,4 +42,5 @@ def trip_detail(trip_id: int) -> dict:
                           "quoted_text": e.quoted_text[:400], "media": e.media_sha256} for e in evidence],
             "checks": [{"rule_id": c.rule_id, "outcome": c.outcome, "detail": c.detail} for c in checks],
             "reviews": [{"id": r.id, "reason": r.reason, "detail": r.detail, "status": r.status} for r in reviews],
+            "fields": field_sources(s, t.id),  # field -> document_id -> media_url (the source photo)
         }
