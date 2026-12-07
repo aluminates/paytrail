@@ -311,3 +311,55 @@ def test_owner_closes_the_interest_case(env):
     assert client.post(f"/api/cases/{case_id}/close", json={"status": "paid"}).status_code == 409
     closing = next(c for c in client.get("/api/cases").json() if c["id"] == case_id)["closing"]
     assert closing["event"] == "closed by owner: waived" and closing["note"] == "good customer"
+
+
+@pytest.mark.parametrize("name,method", [("form168.csv", "text"), ("form168_text.pdf", "pdf_text"),
+                                         ("form168_scan.pdf", "pdf_ocr")])
+def test_form168_upload_formats_reconcile_alike(env, name, method):
+    """The clerk's CSV, a text-layer PDF and a scanned PDF of the same Form 168 give the same result."""
+    from datetime import datetime
+
+    from podpay.channel.provider import Inbound
+    from podpay.channel.webhook import ingest
+    from podpay.db.models import ComplianceDoc, Deduction, Document, SieCall
+    from podpay.db.session import session_scope
+    from podpay.domain import clock
+
+    import yaml
+
+    _run(env, sorted(p.name for p in (env["gold"] / "trips").iterdir()))  # every trip; the upload comes next
+    expected = yaml.safe_load((env["gold"] / "uploads" / "F168" / "expected.yaml").read_text())
+    clock.set_now(datetime(2027, 2, 3, 11, tzinfo=clock.IST))
+    data = (env["gold"] / "uploads" / "F168" / name).read_bytes()
+    with session_scope() as s:
+        before = s.query(SieCall).filter(SieCall.role == "ocr").count()
+    ingest([Inbound(provider_message_id=f"upload.{name}", sender="clerk", kind="document", ts=clock.now(), media=data,
+                    mime="text/csv" if name.endswith(".csv") else "application/pdf", filename=name)])
+    with session_scope() as s:
+        doc = s.scalars(select(Document).where(Document.doc_type == "form_168")).one()
+        assert doc.read_method == method
+        ocr_calls = s.query(SieCall).filter(SieCall.role == "ocr").count() - before
+        assert (ocr_calls > 0) == (method == "pdf_ocr")  # a text layer never goes to SIE
+        rec = {r["shipper_code"]: r for r in
+               s.scalars(select(ComplianceDoc).where(ComplianceDoc.kind == "form_168")).one().data["reconciliation"]}
+        assert rec[expected["payer"]]["status"] == "shortfall" and rec[expected["payer"]]["difference"] == expected["shortfall"]
+        assert all(rec[code]["status"] == "ok" for code in expected["payers_matching"])
+        line = s.scalars(select(Deduction).where(Deduction.tag == "TDS_NOT_IN_168")).one()
+        assert line.allowed[0]["amount_paise"] == expected["shortfall"]
+
+
+def test_garbled_pdf_goes_to_review(env):
+    from podpay.db.models import ReviewItem
+    from podpay.db.session import session_scope
+
+    _run(env, ["T01"])
+    from podpay.channel.provider import Inbound
+    from podpay.channel.webhook import ingest
+    from podpay.domain import clock
+
+    data = (env["gold"] / "uploads" / "F168" / "form168_garbled.pdf").read_bytes()
+    ingest([Inbound(provider_message_id="upload.garbled", sender="clerk", kind="document", ts=clock.now(), media=data,
+                    mime="application/pdf", filename="statement.pdf")])
+    with session_scope() as s:
+        details = [r.detail for r in s.scalars(select(ReviewItem).where(ReviewItem.reason == "low_confidence")).all()]
+        assert any("PDF could not be opened" in d for d in details), details

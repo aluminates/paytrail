@@ -212,6 +212,27 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                                "detail": f"expected one TDS_NOT_IN_168 follow_up of {exp168['shortfall']} with a draft; "
                                          f"got {[(d.trip_id, d.allowed) for d in lines]}", "would_catch": ""})
 
+        # --- Form 168 as PDF: the text-layer and scanned versions must read to the same rows as the CSV
+        f168_dir = gold / "uploads" / "F168"
+        if (f168_dir / "form168.csv").exists() and (not trips or "F168" in trips):
+            from podpay.deductions import form168 as f168
+            from podpay.read.pipeline import read_photo
+            from podpay.read.sie_client import get_gateway
+
+            want = f168.parse((f168_dir / "form168.csv").read_text(encoding="utf-8")).by_tan_quarter()
+            for name, method in (("form168_text.pdf", "pdf_text"), ("form168_scan.pdf", "pdf_ocr")):
+                m["pdf_expected"] += 1
+                result = read_photo(get_gateway(), (f168_dir / name).read_bytes(), mime="application/pdf")
+                got = f168.parse(result.text).by_tan_quarter()
+                if result.method == method and result.doc_type == "form_168" and got == want:
+                    m["pdf_correct"] += 1
+                else:
+                    misses.append({"trip": "F168", "what": "pdf", "would_catch": "",
+                                   "detail": f"{name}: method {result.method}, type {result.doc_type}, rows {got} vs {want}"})
+            garbled = read_photo(get_gateway(), (f168_dir / "form168_garbled.pdf").read_bytes(), mime="application/pdf")
+            m["pdf_expected"] += 1
+            m["pdf_correct"] += int(garbled.doc_type == "unknown")
+
         # --- reading quality (meaningful in SIE live mode)
         for doc in s.scalars(select(Document)).all():
             t = truth.get(doc.media_sha256)
@@ -267,6 +288,7 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
         "multi_line_replies_scoped": pct(m["replies_scoped_correct"], m["replies_scoped_expected"]),
         "form168_shortfalls_found": pct(m["form168_found"], m["form168_expected"]),
         "form168_false_flags": m["form168_false_flags"],
+        "form168_pdf_variants_read": pct(m["pdf_correct"], m["pdf_expected"]),
         "inr_recovered": inr(m["detention_claimed_paise"] + m["contested_correct_paise"]),
         "inr_detention_claimed": inr(m["detention_claimed_paise"]),
         "inr_contested_correctly": inr(m["contested_correct_paise"]),

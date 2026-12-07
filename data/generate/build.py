@@ -23,6 +23,7 @@ from pathlib import Path
 import yaml
 
 from data.generate import documents as docs
+from data.generate import pdf as pdfgen
 from data.generate.catalog import (
     DRIVERS,
     OPERATOR,
@@ -37,6 +38,7 @@ from data.generate.catalog import (
     unit_value,
 )
 from podpay.domain.clock import IST
+from podpay.read.pdf import page_images
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -343,7 +345,7 @@ def build(out_root: Path) -> dict:
     for i, spec in enumerate(TRIPS):
         booking, _ = build_trip(spec, gold / "trips", truth, i, tds_paid)
         bookings.append(booking)
-    build_form168(gold / "uploads", tds_paid)
+    build_form168(gold / "uploads", tds_paid, truth)
     (gold / "truth_index.json").write_text(json.dumps(truth, indent=1, ensure_ascii=False), encoding="utf-8")
     seed = {"operator": OPERATOR, "vehicles": VEHICLES, "drivers": DRIVERS,
             "shippers": {code: {k: v for k, v in s.items()} for code, s in SHIPPERS.items()},
@@ -363,8 +365,9 @@ def _quarter(d) -> str:
     return f"{year}-{str(year + 1)[2:]} Q{q}"
 
 
-def build_form168(out: Path, tds_paid: list[dict]) -> None:
-    """The clerk's Form 168 export: every TDS deduction except one trip's, plus its answer key."""
+def build_form168(out: Path, tds_paid: list[dict], truth: dict) -> None:
+    """The clerk's Form 168 export: every TDS deduction except one trip's, plus its answer key. Also as
+    a text-layer PDF, a scanned (image-only) PDF with OCR truth for its rendered pages, and a garbled PDF."""
     def rs(p: int) -> str:
         return f"{p // 100}.{p % 100:02d}"
 
@@ -380,6 +383,12 @@ def build_form168(out: Path, tds_paid: list[dict]) -> None:
         rows.append(f'{sh["tan"]},"{sh["name"]}",393,{r["date"].isoformat()},{rs(r["paid"])},{rs(r["tds"])},'
                     f'{_quarter(r["date"]).split()[1]}')
     (folder / "form168.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    (folder / "form168_text.pdf").write_bytes(pdfgen.text_pdf(rows))
+    scan = pdfgen.image_pdf(docs.render(rows, seed=168))
+    (folder / "form168_scan.pdf").write_bytes(scan)
+    for page in page_images(scan, max_pages=10):  # what the reader will OCR, byte for byte
+        truth[hashlib.sha256(page).hexdigest()] = {"file": "uploads/F168/form168_scan.pdf", "ocr_text": "\n".join(rows)}
+    (folder / "form168_garbled.pdf").write_bytes(b"%PDF-1.4\n" + bytes(range(256)) * 8 + b"\n%%EOF\n")
     (folder / "events.json").write_text(json.dumps([{
         "at": FORM168_UPLOADED_AT.isoformat(), "from": "clerk", "type": "document", "file": "form168.csv",
         "mime": "text/csv", "caption": "Form 168"}], indent=1), encoding="utf-8")

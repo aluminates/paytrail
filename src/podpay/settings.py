@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     sie_base_url: str | None = None
     sie_timeout_s: float = 600.0  # Serverless cold starts can take minutes
     sie_cache_dir: Path = ROOT / "runs" / ".sie_cache"
+    pdf_max_pages: int = 10  # scanned PDFs: pages OCR'd per upload
     llm_mode: str = "mock"  # mock | live
     llm_provider: str = "anthropic"  # anthropic | foundry (Claude on Azure AI Foundry) | azure_openai (OpenAI model)
     anthropic_api_key: str | None = None

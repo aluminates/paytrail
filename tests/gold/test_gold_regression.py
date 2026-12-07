@@ -19,6 +19,7 @@ def test_gold_scorecard(env):
     assert all(v.endswith("(100%)") for v in card["by_tag"].values()), card["by_tag"]  # every tag fully right
     assert s["follow_up_replies_handled"].startswith("4/4")
     assert s["form168_shortfalls_found"].startswith("1/1") and s["form168_false_flags"] == 0
+    assert s["form168_pdf_variants_read"].startswith("3/3")
     assert s["interest_claims_correct"].startswith("1/1")  # T07: owner-triggered s.16 notice
     assert s["overdue_cases_closed_by_payment"] == 1 and s["stale_reminders_after_payment"] == 0  # T07
     assert s["unapproved_sends"] == 0

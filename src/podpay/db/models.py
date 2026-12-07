@@ -170,6 +170,7 @@ class Document(Base):
     trip_id: Mapped[int | None] = mapped_column(ForeignKey("trip.id"), index=True)
     doc_type: Mapped[str] = mapped_column(String(25))
     ocr_model: Mapped[str] = mapped_column(String(80))
+    read_method: Mapped[str] = mapped_column(String(10), default="photo_ocr")  # photo_ocr | pdf_text | pdf_ocr | text
     ocr_confidence: Mapped[float] = mapped_column(Float, default=1.0)
     text: Mapped[str] = mapped_column(Text, default="")
     stamp_score: Mapped[float | None] = mapped_column(Float)

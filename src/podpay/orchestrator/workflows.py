@@ -68,7 +68,8 @@ ROLE = {DocType.LR: "lr_image", DocType.POD: "pod_image", DocType.EWAY_BILL: "ew
 
 
 def _save_document(session, msg: InboundMessage, result: ReadResult, model: str) -> Document:
-    doc = Document(media_sha256=msg.media_sha256, trip_id=msg.trip_id, doc_type=result.doc_type.value, ocr_model=model,
+    doc = Document(media_sha256=msg.media_sha256, trip_id=msg.trip_id, doc_type=result.doc_type.value,
+                   ocr_model=model if result.method in ("photo_ocr", "pdf_ocr") else result.method, read_method=result.method,
                    ocr_confidence=result.ocr_confidence, text=result.text, stamp_score=result.stamp_score,
                    signature_score=result.signature_score)
     session.add(doc)
