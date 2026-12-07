@@ -85,6 +85,14 @@ def notify(session: Session, message: Message) -> None:
         log.warning("owner notification failed for message %s", message.id, exc_info=True)
 
 
+def notify_owner_text(text: str) -> None:
+    """A system note to the owner himself (a cancelled reminder, a changed draft): no approval needed."""
+    try:
+        get_provider().send_text(get_settings().owner_phone, text)
+    except Exception:
+        log.warning("owner note failed: %s", text, exc_info=True)
+
+
 def open_evidence(session: Session, message_id: int) -> Message:
     message = session.get(Message, message_id)
     message.evidence_opened = True
@@ -98,6 +106,8 @@ def approve(session: Session, message_id: int, by: str, k: Knowledge, gateway: S
         raise ApprovalRefused("no such draft")
     if message.state == MessageState.SENT:
         return message  # idempotent: a double tap does not send twice
+    if message.state == MessageState.SUPERSEDED:
+        raise ApprovalRefused(f"draft was superseded: {message.problems}")
     if edited_template is not None:
         message.template = edited_template
         prepare(session, message, k, gateway)
@@ -115,6 +125,8 @@ def approve(session: Session, message_id: int, by: str, k: Knowledge, gateway: S
 
 def reject(session: Session, message_id: int, by: str, note: str) -> Message:
     message = session.get(Message, message_id)
+    if message.state == MessageState.SUPERSEDED:
+        raise ApprovalRefused(f"draft was superseded: {message.problems}")
     message.state = MessageState.REJECTED
     message.problems = [f"rejected by {by}: {note}"]
     return message

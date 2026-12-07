@@ -299,6 +299,7 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
         utr = f"NEFTN{pay_at:%y%m%d}{spec.lr_no}"
         if spec.fault == "clean_paid_late_msmed":  # the owner later clicks "Claim interest" on this bill
             expected["msmed_claim"] = msmed_claim(total, signed.date(), contract["credit_days"], pay_at.date())
+            expected["overdue_case"] = "paid"  # the payment closes the reminder case; the interest case stays open
             w.events.append({"at": (pay_at + timedelta(days=1)).isoformat(), "from": "owner",
                              "type": "owner_claims_interest", "lr_no": spec.lr_no})
         if tds_paid is not None:

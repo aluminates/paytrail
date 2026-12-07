@@ -156,7 +156,8 @@ def run_followup(session: Session, case: Case, k: Knowledge, gateway: SIEGateway
         repo.open_review(session, f"case:{case.id}", "agent_failed", f"follow-up agent: {result.stopped}", case.trip_id)
         return None
     case.stage = result.submission["stage"]
-    case.next_action_at = clock.now() + timedelta(days=7)
+    # an interest claim is the owner's: no timer; he closes it (paid / waived) from the dashboard
+    case.next_action_at = None if claim_interest else clock.now() + timedelta(days=7)
     repo.append_history(case, {"ts": clock.now().isoformat(), "event": f"{case.stage} drafted", "reply": reply_class})
     return create_draft(session, k, gateway, audience="shipper", to=shipper.contact_phone,
                         language=result.submission.get("language", shipper.contact_language),

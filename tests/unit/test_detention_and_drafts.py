@@ -71,3 +71,25 @@ def test_hindi_remark_and_indic_digits_are_read_directly():
     assert remark_type("४ बोरी कम") == "short" and short_qty("४ बोरी कम") == 4
     assert short_qty("bags less", "೧೨ bags short") == 12
     assert short_qty("short by 2 cartons") == 2
+
+
+def test_superseded_drafts_cannot_be_approved_or_rejected():
+    import pytest
+
+    from podpay.domain.enums import MessageState
+    from podpay.relationship.cases import PENDING
+
+    assert MessageState.SUPERSEDED not in PENDING and MessageState.SUPERSEDED == "superseded"
+    from podpay.outbox import outbox
+
+    class Row:
+        direction, state, problems = "out", MessageState.SUPERSEDED, ["superseded: paid"]
+
+    class FakeSession:
+        def get(self, _model, _id):
+            return Row()
+
+    with pytest.raises(outbox.ApprovalRefused):
+        outbox.approve(FakeSession(), 1, "owner", None, None)
+    with pytest.raises(outbox.ApprovalRefused):
+        outbox.reject(FakeSession(), 1, "owner", "no")

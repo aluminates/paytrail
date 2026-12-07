@@ -52,6 +52,7 @@ from podpay.read.decide import reply_class, voice_intent
 from podpay.read.pipeline import read_audio, read_photo
 from podpay.read.sie_client import current_trip_id, get_gateway
 from podpay.read.translate import to_english
+from podpay.relationship import cases
 from podpay.settings import get_settings
 from podpay.storage.media import get_store
 from podpay.verify import engine, msmed
@@ -364,6 +365,8 @@ def _remittance(session, doc, parsed, trip: Trip, bill: Bill, k, gw) -> None:
     real = [d for d in deductions if d.line_ref != "M1"]
     transition(session, trip, TripState.SHORT_PAID if real else TripState.PAID, f"remittance {remittance.utr}")
     needs_reply = [d for d in deductions if any(a["verdict"] in ("contest", "partial", "follow_up") for a in d.allowed)]
+    disputed = any(d.line_ref != "M1" for d in needs_reply)  # the deduction case takes over the overdue one
+    cases.close_on_payment(session, trip, remittance.utr, pay_date, disputed)
     if not needs_reply:
         for d in deductions:
             d.verdict = d.allowed[0]["verdict"] if d.allowed else "review"
@@ -514,6 +517,9 @@ def redraft(message_id: int) -> None:
     with session_scope() as session:
         message = session.get(Message, message_id)
         feedback = "; ".join(message.problems or [])
+        case = session.get(Case, message.case_id) if message.case_id else None
+        if case is not None and case.status != "open" and message.loop in ("followup", "deduction"):
+            return  # the case was closed (paid, waived, settled): nothing to redraft
         if message.loop == "followup" and message.case_id:
             run_followup(session, session.get(Case, message.case_id), k, gw, feedback=feedback)
         elif message.loop == "pod_gate" and message.trip_id:

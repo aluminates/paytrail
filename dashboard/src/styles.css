@@ -25,3 +25,4 @@ li.fail, td.contest { color: #b3261e; }
 li.pass, td.accept { color: #2e7d32; }
 li.review, td.review, td.partial { color: #b26a00; }
 @media (max-width: 800px) { .split { grid-template-columns: 1fr; } }
+.bubble.superseded { background: #eee; color: #888; }

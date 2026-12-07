@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import select
 
 from podpay.db.models import Case, CheckResult, ComplianceDoc, Deduction, Message, ReviewItem
@@ -63,8 +64,35 @@ def claim_interest_for_bill(bill_id: int) -> dict:
 @router.get("/cases")
 def list_cases() -> list[dict]:
     with session_scope() as s:
-        return [{"id": c.id, "trip_id": c.trip_id, "stage": c.stage, "status": c.status, "amount": c.amount,
-                 "history": c.history} for c in s.scalars(select(Case).order_by(Case.id)).all()]
+        out = []
+        for c in s.scalars(select(Case).order_by(Case.id)).all():
+            closing = next((h for h in reversed(c.history or []) if h.get("event", "").startswith("closed")), None)
+            out.append({"id": c.id, "trip_id": c.trip_id, "stage": c.stage, "status": c.status, "amount": c.amount,
+                        "closing": closing, "history": c.history})
+        return out
+
+
+class CloseCase(BaseModel):
+    status: str  # paid | waived
+    note: str = ""
+
+
+@router.post("/cases/{case_id}/close")
+def close(case_id: int, body: CloseCase) -> dict:
+    """The owner closes a case (e.g. MSMED interest paid or waived). Pending drafts are superseded."""
+    from podpay.relationship.cases import close_case
+
+    if body.status not in ("paid", "waived"):
+        raise HTTPException(422, "status must be paid or waived")
+    with session_scope() as s:
+        case = s.get(Case, case_id)
+        if case is None:
+            raise HTTPException(404)
+        if case.status != "open":
+            raise HTTPException(409, f"case is already {case.status}")
+        close_case(s, case, body.status, {"event": f"closed by owner: {body.status}", "note": body.note[:300]},
+                   f"case {case.id} closed by the owner ({body.status})")
+        return {"id": case.id, "status": case.status}
 
 
 @router.get("/reviews")

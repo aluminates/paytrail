@@ -38,14 +38,14 @@ function Approvals() {
   return (
     <section>
       <div className="row">
-        {["awaiting_approval", "blocked", "sent", "rejected"].map((s) => (
+        {["awaiting_approval", "blocked", "sent", "rejected", "superseded"].map((s) => (
           <button key={s} className={s === state ? "on" : ""} onClick={() => setState(s)}>{s.replace("_", " ")}</button>
         ))}
       </div>
       {error && <p className="err">{error}</p>}
       {msgs && msgs.length === 0 && <p className="muted">Nothing here.</p>}
       {msgs && msgs.map((m) => (
-        <div key={m.id} className="bubble">
+        <div key={m.id} className={m.state === "superseded" ? "bubble superseded" : "bubble"}>
           <div className="meta">#{m.id} · {m.loop} → {m.audience} ({m.language}) · trip {m.trip_id ?? "—"}
             {m.max_amount > 0 && <> · up to {inr(m.max_amount)}</>}</div>
           <pre>{m.text || m.template}</pre>
@@ -127,11 +127,35 @@ function Form168() {
   );
 }
 
+function Cases() {
+  const [cases, reload] = useData("/cases");
+  const close = (id, status) => {
+    const note = prompt(`Close case #${id} as ${status}? Note:`, "");
+    if (note !== null) post(`/cases/${id}/close`, { status, note }).then(reload).catch((e) => alert(e.message));
+  };
+  if (!cases || cases.length === 0) return null;
+  return (
+    <>
+      <h4>Cases</h4>
+      <table>
+        <thead><tr><th>#</th><th>Trip</th><th>Stage</th><th>Amount</th><th>Status</th><th>Closed by</th><th></th></tr></thead>
+        <tbody>{cases.map((c) => (
+          <tr key={c.id} className={c.status === "open" ? "" : "muted"}>
+            <td>{c.id}</td><td>{c.trip_id}</td><td>{c.stage}</td><td>{inr(c.amount)}</td><td>{c.status}</td>
+            <td>{c.closing ? `${c.closing.event}${c.closing.paid_on ? ` (${c.closing.paid_on}, UTR ${c.closing.utr})` : ""}${c.closing.note ? `: ${c.closing.note}` : ""}` : ""}</td>
+            <td>{c.status === "open" && <><button onClick={() => close(c.id, "paid")}>Paid</button> <button onClick={() => close(c.id, "waived")}>Waive</button></>}</td>
+          </tr>))}</tbody>
+      </table>
+    </>
+  );
+}
+
 function Deductions() {
   const [rows] = useData("/deductions");
   return (
     <>
     <Form168 />
+    <Cases />
     <table>
       <thead><tr><th>Trip</th><th>Line</th><th>Reason</th><th>Amount</th><th>Tag</th><th>Verdict</th><th>Contest</th><th>Legal basis</th></tr></thead>
       <tbody>{rows && rows.map((d) => (

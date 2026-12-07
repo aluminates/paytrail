@@ -1,5 +1,6 @@
 """End to end through the webhook path, offline: intake -> read -> verify -> agents -> outbox."""
 
+import pytest
 from sqlalchemy import select
 
 
@@ -241,3 +242,72 @@ def test_deductions_demo_api_shows_the_reply_line_per_contested_line(env):
     assert rows["D1"]["family"] == "tds" and "₹225" in rows["D1"]["reply_line"]
     assert rows["D2"]["tag"] == "HAMALI_UNLOADING" and "₹900" in rows["D2"]["reply_line"]
     assert rows["D3"]["tag"] == "PAYMENT_CHARGES" and rows["D3"]["reply_line"] is None  # accepted: not in the reply
+
+
+def test_payment_supersedes_a_waiting_reminder(env):
+    """T07: a reminder is waiting for approval when the payment arrives; it is superseded, never sent."""
+    from podpay.channel.provider import get_provider
+    from podpay.db.models import Case, Message, Trip
+    from podpay.db.session import session_scope
+    from podpay.knowledge import get_knowledge
+    from podpay.outbox import outbox
+    from podpay.read.sie_client import get_gateway
+
+    from datetime import datetime, timedelta
+
+    from data.generate.load import load
+    from podpay.channel.mock_whatsapp import parse_mock_payload
+    from podpay.channel.webhook import ingest
+    from podpay.domain import clock
+    from podpay.orchestrator.scheduler import tick
+    from sim.timelapse import load_events, owner_approves, to_payload
+
+    load(env["seed"])
+    events = load_events(env["gold"], ["T07"])
+    payment = next(i for i, (_, e, _) in enumerate(events) if e.get("caption") == "Payment advice")
+    for i, (trip_code, event, folder) in enumerate(events[:payment]):
+        clock.set_now(datetime.fromisoformat(event["at"]))
+        ingest(parse_mock_payload(to_payload(trip_code, i, event, folder)))
+        tick()
+        owner_approves()
+    paid_at = datetime.fromisoformat(events[payment][1]["at"])
+    clock.set_now(paid_at - timedelta(hours=1))  # the bill is overdue: a reminder is drafted, the owner hasn't approved it
+    tick()
+    with session_scope() as s:
+        assert s.scalars(select(Message).where(Message.loop == "followup", Message.state == "awaiting_approval")).first()
+    clock.set_now(paid_at)
+    ingest(parse_mock_payload(to_payload("T07", payment, *[events[payment][i] for i in (1, 2)])))
+    with session_scope() as s:
+        trip = s.scalars(select(Trip).where(Trip.code == "T07")).one()
+        reminders = s.scalars(select(Message).where(Message.trip_id == trip.id, Message.loop == "followup",
+                                                    Message.state == "superseded")).all()
+        assert reminders and all("was paid on" in m.problems[0] for m in reminders)
+        overdue = s.get(Case, reminders[0].case_id)
+        assert overdue.status == "paid" and overdue.history[-1]["event"] == "closed by payment"
+        with pytest.raises(outbox.ApprovalRefused):
+            outbox.approve(s, reminders[0].id, "owner", get_knowledge(), get_gateway())
+        with pytest.raises(outbox.ApprovalRefused):
+            outbox.approve(s, reminders[0].id, "owner", get_knowledge(), get_gateway(), edited_template="Hi")
+    notes = [r["text"] for r in get_provider().sent if r["to"] == "+910000000001" and r["type"] == "text"]
+    assert any(n.startswith(f"Reminder #{reminders[0].id} cancelled: LR 4507 was paid on") for n in notes)
+
+
+def test_owner_closes_the_interest_case(env):
+    from fastapi.testclient import TestClient
+
+    from podpay.api.main import create_app
+    from podpay.db.models import Case, Trip
+    from podpay.db.session import session_scope
+
+    _run(env, ["T07"])
+    with session_scope() as s:
+        trip = s.scalars(select(Trip).where(Trip.code == "T07")).one()
+        interest = s.scalars(select(Case).where(Case.trip_id == trip.id, Case.stage == "s16_interest_notice")).one()
+        assert interest.status == "open" and interest.next_action_at is None  # no timer: the owner decides
+        case_id = interest.id
+    client = TestClient(create_app())
+    assert client.post(f"/api/cases/{case_id}/close", json={"status": "lost"}).status_code == 422
+    assert client.post(f"/api/cases/{case_id}/close", json={"status": "waived", "note": "good customer"}).json()["status"] == "waived"
+    assert client.post(f"/api/cases/{case_id}/close", json={"status": "paid"}).status_code == 409
+    closing = next(c for c in client.get("/api/cases").json() if c["id"] == case_id)["closing"]
+    assert closing["event"] == "closed by owner: waived" and closing["note"] == "good customer"

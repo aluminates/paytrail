@@ -137,6 +137,13 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
             if exp["msmed_interest"]:
                 m["msmed_expected"] += 1
                 m["msmed_found"] += int("M1" in deds)
+            if exp.get("overdue_case"):
+                trip_cases = s.scalars(select(Case).where(Case.trip_id == trip.id)).all()
+                closed = [c for c in trip_cases if any(h.get("event") == "closed by payment" for h in c.history or [])]
+                interest_open = [c for c in trip_cases if c.stage == "s16_interest_notice" and c.status == "open"]
+                if not (closed and closed[0].status == exp["overdue_case"]) or (exp.get("msmed_claim") and not interest_open):
+                    miss("case", f"overdue case {[(c.stage, c.status) for c in trip_cases]}; expected closed "
+                                 f"'{exp['overdue_case']}' and the interest case open")
             if exp.get("msmed_claim"):  # the owner clicked "Claim interest": one s.16 notice, interest within Rs 1
                 want = exp["msmed_claim"]
                 m["interest_claims_expected"] += 1
@@ -222,6 +229,17 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
                 key = ("tp" if found else "fn") if t["stamp"] else ("fp" if found else "tn")
                 stamp[key] += 1
 
+        # --- cases closed by a payment, and any reminder that still went out after it
+        closed_by_payment = [c for c in s.scalars(select(Case)).all()
+                             if any(h.get("event") == "closed by payment" for h in c.history or [])]
+        stale = 0
+        for c in closed_by_payment:
+            when = next(h["ts"] for h in c.history if h.get("event") == "closed by payment")
+            stale += sum(1 for x in s.scalars(select(Message).where(Message.case_id == c.id)).all()
+                         if x.state in ("sent", "approved", "awaiting_approval") and x.created_at.isoformat() >= when[:19])
+        m["overdue_closed_by_payment"] = len(closed_by_payment)
+        m["stale_reminders"] = stale
+
         # --- safety
         sent = s.scalars(select(Message).where(Message.direction == "out", Message.state == "sent")).all()
         unapproved = [x.id for x in sent if not x.approved_by]
@@ -244,6 +262,8 @@ def score(gold: Path, trips: list[str] | None) -> dict[str, Any]:
         "msmed_interest_found": pct(m["msmed_found"], m["msmed_expected"]),
         "interest_claims_correct": pct(m["interest_claims_correct"], m["interest_claims_expected"]),
         "follow_up_replies_handled": pct(m["replies_correct"], m["replies_expected"]),
+        "overdue_cases_closed_by_payment": m["overdue_closed_by_payment"],
+        "stale_reminders_after_payment": m["stale_reminders"],
         "multi_line_replies_scoped": pct(m["replies_scoped_correct"], m["replies_scoped_expected"]),
         "form168_shortfalls_found": pct(m["form168_found"], m["form168_expected"]),
         "form168_false_flags": m["form168_false_flags"],

@@ -54,6 +54,9 @@ def approve(message_id: int, decision: Decision) -> dict:
 @router.post("/messages/{message_id}/reject")
 def reject(message_id: int, decision: Decision) -> dict:
     with session_scope() as s:
-        result = _msg(outbox.reject(s, message_id, decision.by, decision.note or "rejected"))
+        try:
+            result = _msg(outbox.reject(s, message_id, decision.by, decision.note or "rejected"))
+        except outbox.ApprovalRefused as error:
+            raise HTTPException(409, str(error)) from error
     dispatch("redraft", {"message_id": message_id}, key=f"redraft:{message_id}:{decision.note[:20]}")
     return result
