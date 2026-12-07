@@ -5,7 +5,10 @@ PY ?= .venv/bin/python
 
 DEMO_ENV = SIE_MODE=mock LLM_MODE=mock WHATSAPP_PROVIDER=mock INLINE_JOBS=true DATABASE_URL=sqlite:///./paytrail.db MEDIA_BACKEND=local
 
-demo: data dashboard-build ## no keys: mock SIE + LLM, replay every trip, leave T11 T16 T20 T35 waiting, serve http://localhost:8000
+$(PY):              # make demo on a fresh clone installs first
+	uv venv .venv && uv pip install --python $(PY) -e ".[dev]"
+
+demo: $(PY) data dashboard-build ## no keys: mock SIE + LLM, replay every trip, leave T11 T16 T20 T35 waiting, serve http://localhost:8000
 	$(DEMO_ENV) $(PY) -m sim.timelapse --hold T11 T16 T20 T35
 	@echo ""
 	@echo "  Paytrail demo: http://localhost:8000"
@@ -18,8 +21,8 @@ demo: data dashboard-build ## no keys: mock SIE + LLM, replay every trip, leave 
 	$(DEMO_ENV) $(PY) -m uvicorn paytrail.api.main:app --port 8000
 
 verify:             ## the judge checklist (mock mode): one test per check, then a PASS/FAIL table
-	SIE_MODE=mock LLM_MODE=mock $(PY) -m pytest -q tests/test_judge_checklist.py -p no:randomly
-	@cat runs/judge_checklist.md
+	@status=0; SIE_MODE=mock LLM_MODE=mock $(PY) -m pytest -q tests/test_judge_checklist.py || status=$$?; \
+	echo ""; cat runs/judge_checklist.md; exit $$status
 
 install:            ## create the venv and install (needs uv: https://docs.astral.sh/uv/)
 	uv venv .venv && uv pip install --python $(PY) -e ".[dev]"

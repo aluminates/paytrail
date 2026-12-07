@@ -162,6 +162,9 @@ def build_trip(spec: TripSpec, out: Path, truth: dict, index: int, tds_paid: lis
     w.photo("lr.jpg", start + timedelta(minutes=5), driver["phone"],
             docs.lr_lines(OPERATOR, sh, V, spec.lr_no, ewb_no, invoice_no, fmt_date(start.date())),
             caption=f"LR {spec.lr_no}", signature=True, quality=lr_quality, seed=seed + 1)
+    w.photo("invoice.jpg", start + timedelta(minutes=10), driver["phone"],
+            docs.invoice_lines(sh, invoice_no, fmt_date(start.date()), sh["goods"], sh["packages"], sh["invoice_value"]),
+            caption=f"Invoice LR {spec.lr_no}", seed=seed + 12)
     w.photo("ewb.jpg", start + timedelta(minutes=15), driver["phone"],
             docs.ewb_lines(sh, ewb_no, fmt_dt(ewb_gen), fmt_dt(valid_upto), invoice_no, vehicle, spec.lr_no, km),
             caption=f"EWB LR {spec.lr_no}", seed=seed + 2)

@@ -160,7 +160,8 @@ src/paytrail/
   outbox/           outbox.py (check → guard → English gloss → await approval → exactly-once send), approval.py
   observability/    JSON logs, spans, run_report.py
   api/              FastAPI: /webhook/mock, /webhook/whatsapp, /api/* (trips, bills, deductions, messages, reviews, scorecard)
-dashboard/          React + Vite (WhatsApp-style approvals, trips, deductions, reviews, scorecard)
+dashboard/          React + Vite owner workspace: Overview, Trips, trip story, Billing, Recovery, Approvals + mock WhatsApp phone;
+                    labels from knowledge/labels.yaml; API in api/routes/workspace.py (/api/overview, /trips/{id}/story, /whatsapp, submit)
 data/generate/      catalog.py (Ramesh's world + 38 trips), documents.py (renders photos), build.py (+ answer key, Form 168 upload),
                     catalog_fcm.py + build_fcm.py (Basava Logistics, forward charge, 5 trips → data/gold_fcm), load.py
 sim/timelapse.py    replays all trips on one clock through the webhook; owner persona approves
@@ -185,6 +186,8 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 6. **Shipper reply:** guard → link to its case (WhatsApp quoted-message id → LR number in the text → last message sent) → Decide reply class → follow-up agent → next ladder step. The scheduler fires follow-ups when no reply comes.
 
 ## 8. Current status (demo v1, 7 Dec)
+
+- Renamed to **Paytrail** (package `paytrail`). Every gold trip now carries an invoice photo (LR, invoice, e-way bill, POD). `make verify` passes 8/8.
 
 - Branch `demo-v1`: one commit per task on top of the 6 Dec draft and Ria's SIE-002 fix (demo-v1 scope tasks 1–8, the azure_openai provider, open-questions tasks A–E). **115 tests pass.**
 - **Mock scorecard, Ramesh (38 gold trips + a Form 168 upload):**
@@ -247,6 +250,8 @@ The design doc with architecture and loop diagrams: https://claude.ai/artifact/X
 ## 10. How to run
 
 ```bash
+make demo                                   # no keys: mock everything, replay with T11 T16 T20 T35 held, http://localhost:8000
+make verify                                 # the eight judge checks (tests/test_judge_checklist.py, VERIFY.md)
 cp .env.example .env && make install && make data && make test && make scorecard
 make dashboard-build && make api            # http://localhost:8000
 make check-tls                              # HTTPS intercepted? issuer seen + the TLS_TRUST fix

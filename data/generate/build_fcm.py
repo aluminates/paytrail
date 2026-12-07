@@ -42,6 +42,9 @@ def build_trip(spec: FcmTrip, out: Path, truth: dict, index: int) -> dict:
             caption=f"LR {spec.lr_no}", signature=True, seed=seed + 1)
     ewb_gen = start - timedelta(minutes=30)
     valid = datetime.combine(ewb_gen.date() + timedelta(days=max(1, -(-km // 200))), datetime.min.time()).replace(hour=23, minute=59)
+    w.photo("invoice.jpg", start + timedelta(minutes=10), driver["phone"],
+            docs.invoice_lines(doc_sh, invoice_no, fmt_date(start.date()), sh["goods"], sh["packages"], sh["invoice_value"]),
+            caption=f"Invoice LR {spec.lr_no}", seed=seed + 12)
     w.photo("ewb.jpg", start + timedelta(minutes=15), driver["phone"],
             docs.ewb_lines(doc_sh, ewb_no, fmt_dt(ewb_gen), fmt_dt(valid), invoice_no, vehicle, spec.lr_no, km),
             caption=f"EWB LR {spec.lr_no}", seed=seed + 2)
